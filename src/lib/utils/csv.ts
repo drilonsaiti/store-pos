@@ -1,6 +1,7 @@
 import Papa from 'papaparse';
 import type {Product, ProductInput, WeightUnit} from '@/types/product';
 import type {Sale} from '@/types/sale';
+import {BARCODE_PATTERN} from '@/lib/validation/product-schema';
 
 export function downloadCsv(filename: string, csv: string) {
     const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'});
@@ -26,12 +27,17 @@ const PRODUCT_FIELDS = [
     'packagePrice',
 ] as const;
 
-export function productsToCsv(products: Product[]): string {
+/** `costOf` is only given for owners; without it the cost column is left out. */
+export function productsToCsv(
+    products: Product[],
+    costOf?: (product: Product) => number | undefined
+): string {
+    const fields = PRODUCT_FIELDS.filter((field) => costOf || field !== 'purchasePrice');
     const data = products.map((p) => [
         csvSafe(p.name),
         csvSafe(p.barCode),
         String(p.price),
-        String(p.purchasePrice),
+        ...(costOf ? [String(costOf(p) ?? '')] : []),
         String(p.quantity),
         csvSafe(p.saleUnit),
         csvSafe(p.weightUnit ?? 'kg'),
@@ -39,7 +45,12 @@ export function productsToCsv(products: Product[]): string {
         p.packageOption ? String(p.packageOption.packagePrice) : '',
     ]);
 
-    return Papa.unparse({fields: [...PRODUCT_FIELDS], data});
+    return Papa.unparse({fields, data});
+}
+
+/** A blank cell is missing, not zero: Number('') would quietly give 0. */
+function parseCell(value: string | undefined): number {
+    return value === undefined || value.trim() === '' ? NaN : Number(value);
 }
 
 export interface ProductCsvRow {
@@ -59,11 +70,15 @@ export interface ParseProductsCsvResult {
 
 /**
  * Parses a product import CSV. Required columns: name, barCode, price,
- * purchasePrice, quantity. Optional: saleUnit ("piece"/"weight", defaults
+ * quantity, and purchasePrice when `withCost` is set (owners). Optional: saleUnit ("piece"/"weight", defaults
  * to piece), weightUnit ("kg"/"g", defaults to kg), piecesPerPackage +
  * packagePrice (both required together to enable package pricing).
  */
-export function parseProductsCsv(text: string, existingBarcodes: Set<string> = new Set()): ParseProductsCsvResult {
+export function parseProductsCsv(
+    text: string,
+    existingBarcodes: Set<string> = new Set(),
+    {withCost = true}: {withCost?: boolean} = {}
+): ParseProductsCsvResult {
     const parsed = Papa.parse<Record<string, string>>(text, {
         header: true,
         skipEmptyLines: true,
@@ -78,9 +93,9 @@ export function parseProductsCsv(text: string, existingBarcodes: Set<string> = n
         const rowNumber = i + 2;
         const name = (raw.name ?? '').trim();
         const barCode = (raw.barcode ?? '').trim();
-        const price = Number(raw.price);
-        const purchasePrice = Number(raw.purchaseprice ?? raw['purchase price']);
-        const quantity = Number(raw.quantity);
+        const price = parseCell(raw.price);
+        const purchasePrice = parseCell(raw.purchaseprice ?? raw['purchase price']);
+        const quantity = parseCell(raw.quantity);
 
         if (!name) {
             errors.push({row: rowNumber, message: 'Missing product name'});
@@ -88,6 +103,13 @@ export function parseProductsCsv(text: string, existingBarcodes: Set<string> = n
         }
         if (!barCode) {
             errors.push({row: rowNumber, message: 'Missing barcode'});
+            return;
+        }
+        if (!BARCODE_PATTERN.test(barCode)) {
+            errors.push({
+                row: rowNumber,
+                message: `Barcode "${barCode}" can only have letters, numbers and hyphens (up to 64)`,
+            });
             return;
         }
         if (seenInFile.has(barCode)) {
@@ -100,15 +122,15 @@ export function parseProductsCsv(text: string, existingBarcodes: Set<string> = n
         }
         seenInFile.add(barCode);
         if (!Number.isFinite(price) || price < 0) {
-            errors.push({row: rowNumber, message: `Invalid price "${raw.price}"`});
+            errors.push({row: rowNumber, message: raw.price?.trim() ? `Invalid price "${raw.price}"` : 'Missing price'});
             return;
         }
-        if (!Number.isFinite(purchasePrice) || purchasePrice < 0) {
+        if (withCost && (!Number.isFinite(purchasePrice) || purchasePrice < 0)) {
             errors.push({row: rowNumber, message: 'Invalid purchase price'});
             return;
         }
         if (!Number.isFinite(quantity) || quantity < 0) {
-            errors.push({row: rowNumber, message: `Invalid quantity "${raw.quantity}"`});
+            errors.push({row: rowNumber, message: raw.quantity?.trim() ? `Invalid quantity "${raw.quantity}"` : 'Missing quantity'});
             return;
         }
 
@@ -139,7 +161,7 @@ export function parseProductsCsv(text: string, existingBarcodes: Set<string> = n
                 name,
                 barCode,
                 price,
-                purchasePrice,
+                ...(withCost ? {purchasePrice} : {}),
                 quantity,
                 saleUnit,
                 weightUnit,

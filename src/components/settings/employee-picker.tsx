@@ -6,12 +6,15 @@ import {Check, UsersRound} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from '@/components/ui/dropdown-menu';
 import {EmployeePinDialog} from './employee-pin-dialog';
-import {employeeHasPin, verifyEmployeePin} from '@/lib/utils/pin';
+import {checkEmployeePin} from '@/lib/firebase/pins';
+import {employeeHasPin} from '@/lib/utils/pin';
+import {useAuth} from '@/components/auth/auth-provider';
 import {useEmployees} from '@/hooks/use-employees';
 import {useCurrentEmployee} from '@/hooks/use-current-employee';
 import type {Employee} from '@/types/employee';
 
 export function EmployeePicker() {
+    const {user} = useAuth();
     const {data: employees} = useEmployees();
     const {employee, setEmployee} = useCurrentEmployee();
     const active = (employees ?? []).filter((e) => e.active);
@@ -61,13 +64,13 @@ export function EmployeePicker() {
                 key={pinTarget?.id ?? 'none'} open={Boolean(pinTarget)}
                 employeeName={pinTarget?.name ?? ''} onOpenChange={(open) => !open && setPinTarget(null)}
                 onSubmit={async (pin) => {
-                    if (!pinTarget) return false;
-                    const correct = await verifyEmployeePin(pinTarget, pin);
-                    if (correct) {
+                    if (!pinTarget || !user) return 'unavailable';
+                    const result = await checkEmployeePin(pinTarget, pin, user.uid);
+                    if (result === 'correct') {
                         setEmployee({id: pinTarget.id, name: pinTarget.name,});
                         setPinTarget(null);
                     }
-                    return correct;
+                    return result;
                 }}/>
         </>
     );

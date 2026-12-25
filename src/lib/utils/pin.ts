@@ -1,14 +1,8 @@
 import type {Employee} from '@/types/employee';
 
-/**
- * Employee PINs are stored as a SHA-256 hash (salted with the employee id),
- * not as the 4 digits themselves, so they can't simply be read off the
- * database or the device's cache.
- *
- * Note: a 4-digit PIN has only 10,000 values, so anyone with read access can
- * still brute-force the hash. The PIN remains what it always was — a guard
- * against ringing sales up under the wrong name, not account security.
- */
+/** SHA-256 of a PIN, salted with the employee id. With only 10,000 possible
+ * PINs a hash alone is easy to reverse, so the real protection is that nobody
+ * can read it: see lib/firebase/pins.ts. */
 export async function hashPin(employeeId: string, pin: string): Promise<string> {
     const data = new TextEncoder().encode(`store-console-pin:${employeeId}:${pin}`);
     const digest = await crypto.subtle.digest('SHA-256', data);
@@ -17,21 +11,23 @@ export async function hashPin(employeeId: string, pin: string): Promise<string> 
         .join('');
 }
 
-export function employeeHasPin(employee: Pick<Employee, 'pin' | 'pinHash'>): boolean {
+/** Whether this employee's PIN data still sits where every staff account can
+ * read it (written by an older version of the app). */
+export function hasReadablePin(employee: Pick<Employee, 'pin' | 'pinHash'>): boolean {
     return Boolean(employee.pinHash || employee.pin);
 }
 
-/** Checks a PIN against the stored hash, or against a plain-text PIN saved
- * by an older version of the app. */
-export async function verifyEmployeePin(
+export function employeeHasPin(employee: Pick<Employee, 'pin' | 'pinHash' | 'hasPin'>): boolean {
+    return Boolean(employee.hasPin) || hasReadablePin(employee);
+}
+
+/** Checks a PIN against data an older version left on the employee. */
+export async function verifyReadablePin(
     employee: Pick<Employee, 'id' | 'pin' | 'pinHash'>,
     pin: string
 ): Promise<boolean> {
     if (employee.pinHash) {
         return (await hashPin(employee.id, pin)) === employee.pinHash;
     }
-    if (employee.pin) {
-        return employee.pin === pin;
-    }
-    return true;
+    return employee.pin === pin;
 }

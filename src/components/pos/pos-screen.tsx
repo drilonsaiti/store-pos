@@ -32,7 +32,7 @@ import {
     normalizeBarcode,
 } from '@/lib/utils/barcode';
 import {computeStockDeltas} from '@/lib/utils/stock';
-import {matchesSearchQuery} from '@/lib/utils/search';
+import {searchProducts} from '@/lib/utils/search';
 import {playScanError, playScanSuccess} from '@/lib/utils/feedback';
 import {formatDateTime} from '@/lib/utils/dates';
 import type {Product} from '@/types/product';
@@ -125,19 +125,10 @@ export function PosScreen() {
     const feedbackTimeoutRef =
         useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const suggestions = useMemo(() => {
-        const q = inputValue.trim();
-
-        if (!q) return [];
-
-        return products
-            .filter(
-                (p) =>
-                    matchesSearchQuery(p.name, q) ||
-                    normalizeBarcode(p.barCode).includes(normalizeBarcode(q))
-            )
-            .slice(0, 6);
-    }, [inputValue, products]);
+    const suggestions = useMemo(
+        () => (inputValue.trim() ? searchProducts(products, inputValue, 6) : []),
+        [inputValue, products]
+    );
 
     const showSuggestions = suggestionsOpen && suggestions.length > 0;
     const activeSuggestion = activeIndex < suggestions.length ? activeIndex : -1;
@@ -347,7 +338,6 @@ export function PosScreen() {
                 name: item.name,
                 barCode: item.barcode,
                 price: item.price,
-                purchasePrice: item.purchasePrice,
                 quantity: item.quantity,
                 date: new Date().toISOString(),
                 mode: item.mode,

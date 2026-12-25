@@ -1,14 +1,31 @@
+'use client';
+
+import {useEffect} from 'react';
 import {Sidebar} from './sidebar';
 import {MobileNav} from './mobile-nav';
 import {Topbar} from './topbar';
 import {OfflineBanner} from './offline-banner';
 import {RequireAuth} from '@/components/auth/require-auth';
-import {ProductsLiveSync} from '@/components/products/products-live-sync';
+import {startLiveProducts} from '@/lib/firebase/products-live';
+
+/** Rendered inside RequireAuth, so it only runs for a signed-in user. Does
+ * nothing if the listener is already on, and deliberately doesn't stop it when
+ * the page changes. */
+function StartLiveProducts() {
+    useEffect(() => {
+        try {
+            startLiveProducts();
+        } catch {
+            // Firebase not configured — the pages' own queries report it.
+        }
+    }, []);
+    return null;
+}
 
 export function AppShell({title, children}: { title: string; children: React.ReactNode }) {
     return (
         <RequireAuth>
-            <ProductsLiveSync/>
+            <StartLiveProducts/>
             <a href="#main-content" className="skip-link">
                 Skip to content
             </a>

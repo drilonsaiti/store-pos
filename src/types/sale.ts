@@ -5,7 +5,8 @@ export interface SaleLineItem {
     name: string;
     barCode: string;
     price: number;
-    purchasePrice: number;
+    /** Only on sales made with older versions; cost prices are owner-only now. */
+    purchasePrice?: number;
     quantity: number;
     date: string;
     mode?: CartLineMode;
@@ -30,11 +31,12 @@ export interface Refund {
     lines: RefundLine[];
     amount: number;
     reason?: string;
-    /** Stock changes this refund puts back, kept so they can be re-applied if
-     * the first attempt fails. */
+    /** The refund that came before this one on the same sale. The database
+     * rules use it to accept only one refund at a time. */
+    prevRefundId?: string;
+    /** Only on refunds saved by an earlier version, which put stock back in a
+     * second step. `stockApplied: false` means that step never finished. */
     stockDeltas?: {productId: string; delta: number}[];
-    /** false while the refund is recorded but its stock has not been put back
-     * yet; absent on refunds with nothing to restock (and on older refunds). */
     stockApplied?: boolean;
 }
 
@@ -55,4 +57,8 @@ export type SaleInput = Omit<Sale, 'id'>;
 
 export type RawSale = Omit<Sale, 'id' | 'refunds'> & {
     refunds?: Record<string, Omit<Refund, 'id'>>;
+    /** Running total and latest refund, kept so the database rules can cap
+     * refunds at what the customer paid. */
+    refundedTotal?: number;
+    lastRefundId?: string;
 };

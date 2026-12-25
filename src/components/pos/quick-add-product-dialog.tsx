@@ -18,6 +18,7 @@ import {
     type ProductFormValues,
     productSchema,
 } from '@/lib/validation/product-schema';
+import {useProductCosts} from '@/hooks/use-product-costs';
 import type {Product, ProductInput} from '@/types/product';
 
 interface Props {
@@ -54,6 +55,7 @@ export function QuickAddProductDialog({
     onCreated,
 }: Props) {
     const createProduct = useCreateProduct();
+    const {canSeeCosts} = useProductCosts();
 
     const {
         register,
@@ -85,7 +87,7 @@ export function QuickAddProductDialog({
             name: values.name,
             barCode: values.barCode,
             price: values.price,
-            purchasePrice: values.purchasePrice,
+            ...(canSeeCosts && values.purchasePrice !== undefined ? {purchasePrice: values.purchasePrice} : {}),
             quantity: values.quantity,
             saleUnit: values.saleUnit,
             weightUnit: values.weightUnit ?? 'kg',
@@ -109,7 +111,7 @@ export function QuickAddProductDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-h-[90vh] overflow-y-auto">
+            <DialogContent>
                 <DialogHeader>
                     <DialogTitle>Add new product</DialogTitle>
                 </DialogHeader>
@@ -216,7 +218,7 @@ export function QuickAddProductDialog({
                             )}
                         </div>
 
-                        <div className="flex flex-col gap-1.5">
+                        {canSeeCosts && (<div className="flex flex-col gap-1.5">
                             <Label htmlFor="qa-purchasePrice">
                                 Purchase price
                             </Label>
@@ -235,7 +237,7 @@ export function QuickAddProductDialog({
                                     {errors.purchasePrice.message}
                                 </p>
                             )}
-                        </div>
+                        </div>)}
                     </div>
 
                     <div className="flex flex-col gap-1.5">

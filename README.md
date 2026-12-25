@@ -74,7 +74,7 @@ Most small-store POS tools are either expensive SaaS subscriptions or clunky leg
 |---|---|
 | Framework | [Next.js 16](https://nextjs.org/) (App Router) + React 19 + TypeScript (strict) |
 | Styling | [Tailwind CSS](https://tailwindcss.com/) + local shadcn/ui-style primitives |
-| Server state | [TanStack Query](https://tanstack.com/query); products/employees persisted to `localStorage`, products kept live via a Realtime Database listener |
+| Server state | [TanStack Query](https://tanstack.com/query); products/employees kept in IndexedDB for offline use, products live via one app-wide Realtime Database listener |
 | Client state | [Zustand](https://github.com/pmndrs/zustand) (cart), React Context (auth) |
 | Forms & validation | [React Hook Form](https://react-hook-form.com/) + [Zod](https://zod.dev/) |
 | Data & auth | [Firebase Realtime Database](https://firebase.google.com/docs/database) + Firebase Authentication |
@@ -135,9 +135,29 @@ The value you store under `staff/<uid>` sets the role:
 | `staff/<uid>` value | Role | Can |
 |---|---|---|
 | `true` or `"owner"` | Owner | Everything |
-| `"cashier"` | Cashier | Sell, refund, add and edit products and stock — but **not** delete sales or products, or add/edit/remove employees |
+| `"cashier"` | Cashier | Sell, refund, add products, rename them and correct stock — but **not** change prices or barcodes of existing products, see cost prices, delete sales or products, or manage employees |
+| *(no entry)* or `false` | None | Nothing |
 
-Existing `true` entries keep full access, so nothing changes until you set someone to `"cashier"`. The UI hides owner-only actions from cashiers, and the database rules enforce it either way. No single write can wipe a whole collection (`products`, `sale`, `employees`).
+Existing `true` entries keep full access, so **everyone is an owner until you set them to `"cashier"`**. The UI hides owner-only actions from cashiers, and the database rules enforce it either way. No single write can wipe a whole collection (`products`, `sale`, `employees`).
+
+#### What the rules guarantee
+
+- **Sales can't be changed after they are saved**, by anyone. A refund is added next to the sale; an owner can delete a sale. Writing the same sale twice is refused, so its stock is never counted twice.
+- **Refunds can't add up to more than the customer paid.** Each refund updates a running total on the sale (`refundedTotal`) and names the refund before it, so two devices can't both refund the same thing.
+- **Cost prices** live in `productCosts/`, which only owners can read. Sales don't include them. Every change is kept under `history`, so past margins can still be worked out.
+- **Employee PINs** are stored as hashes in `employeePins/`, which nobody can read, not even owners. The app writes a guess to `pinAttempts/{uid}`, and the rules only let it read that back if the guess is right, once per second at most.
+- **Sizes and fields are limited**: unknown fields and oversized text are refused.
+
+What rules can't check: that a sale's prices match the catalog (offline sales may legitimately use an older price).
+
+#### Updating from an older version
+
+1. Deploy the rules, then the app right after. Old versions can still sell with the new rules, but not refund or edit products.
+2. Reload the app on every register.
+3. As an owner, open **Settings** and press **Move them now** under *Protect cost prices and PINs*. It is only shown while there is something to move.
+4. Set cashiers to `"cashier"` under `staff/`.
+
+Sales made before the update still contain the cost price of each line.
 
 #### Stock can go below zero
 
@@ -151,6 +171,7 @@ npm run build        # production build
 npm run typecheck    # tsc --noEmit
 npm run lint          # eslint .
 npm test              # vitest run
+npm run test:emulator # database rules + data layer (needs Java and the Firebase CLI)
 ```
 
 ---
@@ -177,11 +198,12 @@ src/
                          debouncing, infinite scroll, camera permission)
   lib/
     firebase/             client.ts, products.ts, sales.ts, employees.ts,
+                          product-costs.ts, pins.ts, products-live.ts,
                           auth.ts — the ONLY place Firebase is ever called
     scanner/               pluggable barcode-decode engines
     utils/                  currency, dates, barcode, fuzzy search,
                           analytics, csv, sound/vibration feedback
-    offline/               localStorage-backed offline sale queue
+    offline/               offline sale queue, on-device query cache
     pos/                   held-sales storage
     validation/             Zod schemas
   stores/                 cart-store.ts (Zustand)
@@ -206,17 +228,18 @@ Coverage focuses on the logic most worth protecting from regressions: cart math 
 
 - "Online" means the Realtime Database connection is actually up (`.info/connected`), not just that the browser has a network — so Wi-Fi with no internet counts as offline.
 - A sale completed with no connection is saved to `localStorage` and synced automatically: on reconnect, when the app loads, and every 30 seconds while sales are waiting (there's also a **Sync Now** button).
-- If the server doesn't confirm a sale within 8 seconds, it's kept on the device too and the cashier can move on. Every sale gets its database key before the first attempt, and a retry checks that key first, so a slow write that eventually lands is never saved twice.
+- If the server doesn't confirm a sale within 8 seconds, it's kept on the device too and the cashier can move on. Every sale gets its database key before the first attempt, and the database refuses to write the same sale twice.
 - A queued sale the server refuses is set aside (it no longer blocks the sales behind it) and shown in a red banner with **Retry** / **Discard**.
 - Signing out never deletes unsynced sales; you're warned if any are waiting.
 - The open cart survives a page reload.
-- The product list (not sales history) is cached locally, so the POS still has last-known inventory immediately after a reload with no connection.
+- The product list (not sales history or cost prices) is kept in IndexedDB, and a service worker keeps the app itself, so the POS opens and sells after a reload with no connection. On Wi-Fi that never answers, the saved copy is used after 4 seconds.
+- Refunds and employee PIN checks need a connection.
 
 ---
 
 ## 🔒 Security
 
-- **Employee PIN selection is attribution, not authentication.** It tags a sale with whoever's picked in the top bar for reporting — the PIN discourages picking the wrong name, it does not protect against a determined bad actor with access to the browser. PINs are stored as a salted SHA-256 hash (older plain-text PINs keep working and are replaced the next time an employee is saved); a 4-digit PIN can still be brute-forced by anyone who can read the database.
+- **Employee PIN selection is attribution, not authentication.** It tags a sale with whoever's picked in the top bar for reporting — the PIN discourages picking the wrong name, it does not protect against a determined bad actor with access to the browser. See [What the rules guarantee](#what-the-rules-guarantee) for how PINs are kept.
 - **Security headers** (CSP, `frame-ancestors 'none'`, `Permissions-Policy`, HSTS…) are set in [`next.config.mjs`](next.config.mjs). The CSP allows your Firebase database and auth domain from the env vars. If you use a custom setup and something is blocked, set `CSP_REPORT_ONLY=true` at build time, check the browser console, and adjust.
 - **The service worker only caches this app's own successful responses** — never Firebase or other third-party traffic.
 - **Camera permission persistence is entirely the browser's job**, scoped per fixed, secure origin — deploy behind one stable HTTPS domain, or Chrome/Firefox will treat every changed address as a new site and re-prompt.

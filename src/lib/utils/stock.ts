@@ -57,8 +57,8 @@ export function getAvailableQuantity(productId: string, products: Product[]): nu
  * for package lines) exceeds what's currently on hand. This is a soft,
  * non-blocking signal — not a hard client-side block — since small retail
  * often needs to sell through a stock-count lag or take a backorder. The
- * real floor is enforced server-side (see createSale + the quantity >= 0
- * Firebase rule); this is purely so the cashier isn't surprised by it. */
+ * database accepts it too and lets stock go below zero; this is purely so the
+ * cashier isn't surprised by it. */
 export function isLineOversold(
     line: {productId: string; quantity: number; mode?: CartLineMode},
     products: Product[]

@@ -12,10 +12,16 @@ interface Props {
     products: Product[];
     /** Omit to hide the delete action (e.g. for staff who can't delete). */
     onDelete?: ((product: Product) => void) | undefined;
+    /** Cost price per product. Omit to hide it (cashiers). */
+    costOf?: ((product: Product) => number | undefined) | undefined;
 }
 
-export function ProductCardList({products, onDelete}: Props) {
+export function ProductCardList({products, onDelete, costOf}: Props) {
     const fmt = useFormatCurrency();
+    const costLabel = (product: Product) => {
+        const cost = costOf?.(product);
+        return cost === undefined ? '' : ` · Cost ${fmt(cost)}`;
+    };
 
     return (
         <div className="flex flex-col gap-3 md:hidden">
@@ -34,7 +40,7 @@ export function ProductCardList({products, onDelete}: Props) {
                         <div>
                             <p className="tabular text-lg font-semibold">{fmt(product.price)}</p>
                             <p className="tabular text-xs text-muted-foreground">
-                                Stock: {product.quantity} · Cost {fmt(product.purchasePrice)}
+                                Stock: {product.quantity}{costLabel(product)}
                             </p>
                         </div>
                         <div className="flex gap-1">

@@ -1,6 +1,7 @@
 import type {Metadata, Viewport} from 'next';
 import {Inter, JetBrains_Mono} from 'next/font/google';
 import {Providers} from '@/components/providers';
+import {RegisterServiceWorker} from '@/components/pwa/register-service-worker';
 import './globals.css';
 
 const inter = Inter({subsets: ['latin'], variable: '--font-inter', display: 'swap'});
@@ -34,6 +35,7 @@ export default function RootLayout({children}: { children: React.ReactNode }) {
         <html lang="en" suppressHydrationWarning>
         <body className={`${inter.variable} ${mono.variable} font-sans antialiased`}>
         <Providers>{children}</Providers>
+        <RegisterServiceWorker/>
         </body>
         </html>
     );

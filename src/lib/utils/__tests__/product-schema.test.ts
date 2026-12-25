@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {productSchema} from "../../validation/product-schema";
+import {editProductSchema, productSchema} from "../../validation/product-schema";
 
 const basePiece = {
     name: 'Milk',
@@ -46,5 +46,20 @@ describe('productSchema', () => {
 
     it('rejects a negative price', () => {
         expect(productSchema.safeParse({ ...basePiece, price: -1 }).success).toBe(false);
+    });
+
+    it('rejects an emptied price or quantity instead of reading it as 0', () => {
+        expect(productSchema.safeParse({ ...basePiece, price: '' }).success).toBe(false);
+        expect(editProductSchema.safeParse({ ...basePiece, quantity: ' ' }).success).toBe(false);
+        expect(productSchema.safeParse({ ...basePiece, price: '0', quantity: '0' }).success).toBe(true);
+    });
+
+    it('allows negative stock when editing (oversold products), but not when adding', () => {
+        expect(editProductSchema.safeParse({ ...basePiece, quantity: '-3' }).success).toBe(true);
+        expect(productSchema.safeParse({ ...basePiece, quantity: '-3' }).success).toBe(false);
+    });
+
+    it('works without a purchase price (cashiers)', () => {
+        expect(productSchema.safeParse({ ...basePiece, purchasePrice: undefined }).success).toBe(true);
     });
 });

@@ -10,8 +10,9 @@ import {useFormatCurrency} from '@/hooks/use-currency';
 import {useProducts} from '@/hooks/use-products';
 import {useRefundSale} from '@/hooks/use-sales';
 import {getRefundedQuantity} from '@/lib/utils/refund';
+import {calculateCartTotal} from '@/lib/utils/currency';
 import {computeStockDeltas} from '@/lib/utils/stock';
-import {RefundStockNotAppliedError} from '@/lib/firebase/sales';
+import {useOnlineStatus} from '@/hooks/use-online-status';
 import type {Sale} from '@/types/sale';
 
 interface Props {
@@ -28,6 +29,7 @@ export function RefundDialog({sale, open, onOpenChange}: Props) {
     const fmt = useFormatCurrency();
     const {data: products = []} = useProducts();
     const refundSale = useRefundSale();
+    const isOnline = useOnlineStatus();
     const [qtyByLine, setQtyByLine] = useState<Record<string, string>>({});
     const [reason, setReason] = useState('');
 
@@ -42,10 +44,13 @@ export function RefundDialog({sale, open, onOpenChange}: Props) {
         [sale]
     );
 
-    const refundAmount = lines.reduce((sum, {line, key, max}) => {
-        const requested = Math.min(Number(qtyByLine[key] ?? 0) || 0, max);
-        return sum + requested * line.price;
-    }, 0);
+    // Same rounding as the cart, so refunding everything matches the sale total.
+    const refundAmount = calculateCartTotal(
+        lines.map(({line, key, max}) => ({
+            price: line.price,
+            quantity: Math.min(Number(qtyByLine[key] ?? 0) || 0, max),
+        }))
+    );
 
     const hasAnyRefund = lines.some(({key, max}) => {
         const requested = Number(qtyByLine[key] ?? 0) || 0;
@@ -89,11 +94,8 @@ export function RefundDialog({sale, open, onOpenChange}: Props) {
                 },
                 stockDeltas,
             });
-        } catch (error) {
-            // The hook already told the user. Only a refund that was saved
-            // (with its stock still to be put back) closes the dialog; any
-            // other failure keeps it open to try again.
-            if (!(error instanceof RefundStockNotAppliedError)) return;
+        } catch {
+            return; // The hook already told the user; keep the dialog open.
         }
         reset();
         onOpenChange(false);
@@ -151,11 +153,17 @@ export function RefundDialog({sale, open, onOpenChange}: Props) {
                     <span className="tabular">{fmt(refundAmount)}</span>
                 </div>
 
+                {!isOnline && (
+                    <p className="text-sm text-warning" role="status">
+                        Refunds need a connection, so the store can check what was already refunded.
+                    </p>
+                )}
+
                 <DialogFooter>
                     <Button variant="outline" onClick={() => onOpenChange(false)}>
                         Cancel
                     </Button>
-                    <Button variant="destructive" disabled={!hasAnyRefund || refundSale.isPending}
+                    <Button variant="destructive" disabled={!hasAnyRefund || refundSale.isPending || !isOnline}
                             onClick={handleConfirm}>
                         {refundSale.isPending ? 'Processing…' : 'Confirm refund'}
                     </Button>

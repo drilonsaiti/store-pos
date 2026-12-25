@@ -1,6 +1,7 @@
-import {child, get, onValue, push, ref, runTransaction, update} from 'firebase/database';
+import {child, type DataSnapshot, get, increment, onValue, push, ref, runTransaction, update} from 'firebase/database';
 import {FirebaseUnavailableError, getDb} from './client';
-import type {PackageOption, Product, ProductInput, SaleUnit, WeightUnit} from '@/types/product';
+import {costUpdates} from './product-costs';
+import type {PackageOption, Product, ProductInput, ProductUpdate, SaleUnit, WeightUnit} from '@/types/product';
 
 const PATH = 'products';
 const BARCODE_PATH = 'barcodes';
@@ -59,13 +60,14 @@ function normalizeProduct(id: string, raw: RawProduct): Product {
         id,
         name: raw.name,
         price: Number(raw.price) || 0,
-        purchasePrice: Number(raw.purchasePrice) || 0,
         quantity: Number(raw.quantity) || 0,
         barCode: String(raw.barCode ?? '').trim(),
         // Legacy records predate saleUnit entirely — default them to plain pieces.
         saleUnit: raw.saleUnit === 'weight' ? 'weight' : 'piece',
         weightUnit: raw.weightUnit === 'g' ? 'g' : 'kg',
         packageOption: raw.packageOption ?? null,
+        // Not moved to productCosts/ yet (see Product.purchasePrice).
+        ...(raw.purchasePrice === undefined ? {} : {purchasePrice: Number(raw.purchasePrice) || 0}),
         createdAt: raw.createdAt ?? new Date(0).toISOString(),
         updatedAt: raw.updatedAt ?? new Date(0).toISOString(),
     };
@@ -78,7 +80,6 @@ function buildPayload(product: ProductInput, now: string) {
         name: product.name,
         barCode: String(product.barCode).trim(),
         price: product.price,
-        purchasePrice: product.purchasePrice,
         quantity: product.quantity,
         saleUnit: product.saleUnit ?? 'piece',
         weightUnit: product.weightUnit ?? 'kg',
@@ -98,20 +99,54 @@ export async function getProducts(): Promise<Product[]> {
     }
 }
 
-/** Live product list: called with the full list now and after every change
- * anywhere. Returns the unsubscribe function. */
+/** Changes that arrive in a burst (a bulk import, several busy registers) are
+ * passed on together: rebuilding the list for each one would freeze the screen
+ * on a large catalog. */
+const LIVE_UPDATE_INTERVAL_MS = 100;
+
+/** Live product list: called with the full list now and after changes anywhere.
+ * Returns the unsubscribe function. */
 export function subscribeToProducts(
     onChange: (products: Product[]) => void,
     onError: (error: Error) => void
 ): () => void {
-    return onValue(
+    let waiting: DataSnapshot | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const deliver = (snapshot: DataSnapshot) => {
+        const value = snapshot.val() as Record<string, RawProduct> | null;
+        onChange(value ? Object.entries(value).map(([id, raw]) => normalizeProduct(id, raw)) : []);
+    };
+    // The first change goes out at once; the rest wait for the interval.
+    const startInterval = () => {
+        timer = setTimeout(() => {
+            timer = undefined;
+            if (!waiting) return;
+            const latest = waiting;
+            waiting = null;
+            deliver(latest);
+            startInterval();
+        }, LIVE_UPDATE_INTERVAL_MS);
+    };
+
+    const unsubscribe = onValue(
         ref(getDb(), PATH),
         (snapshot) => {
-            const value = snapshot.val() as Record<string, RawProduct> | null;
-            onChange(value ? Object.entries(value).map(([id, raw]) => normalizeProduct(id, raw)) : []);
+            if (timer !== undefined) {
+                waiting = snapshot;
+                return;
+            }
+            deliver(snapshot);
+            startInterval();
         },
         onError
     );
+
+    return () => {
+        clearTimeout(timer);
+        waiting = null;
+        unsubscribe();
+    };
 }
 
 export async function getProduct(id: string): Promise<Product | null> {
@@ -133,6 +168,7 @@ export async function createProduct(product: ProductInput): Promise<Product> {
         await update(ref(getDb()), {
             [`${PATH}/${newRef.key}`]: payload,
             [`${BARCODE_PATH}/${payload.barCode}`]: newRef.key,
+            ...costUpdates(newRef.key as string, product.purchasePrice),
         });
 
         return {id: newRef.key as string, ...payload} as Product;
@@ -164,6 +200,7 @@ export async function bulkCreateProducts(products: ProductInput[]): Promise<Prod
 
             updates[`${PATH}/${newRef.key}`] = payload;
             updates[`${BARCODE_PATH}/${payload.barCode}`] = newRef.key;
+            Object.assign(updates, costUpdates(newRef.key as string, product.purchasePrice));
             created.push({id: newRef.key as string, ...payload} as Product);
         }
 
@@ -179,47 +216,42 @@ export async function bulkCreateProducts(products: ProductInput[]): Promise<Prod
     }
 }
 
-export async function updateProduct(id: string, product: Partial<ProductInput>): Promise<void> {
-    const payload: Record<string, unknown> = {...product, updatedAt: new Date().toISOString()};
-    if (typeof product.barCode !== 'undefined') {
-        payload.barCode = String(product.barCode).trim();
+/** Saves the changed fields of a product. Stock is applied as a difference
+ * (`increment`), so sales made while the edit form was open are kept. */
+export async function updateProduct(id: string, changes: ProductUpdate): Promise<void> {
+    const {quantityDelta, purchasePrice, ...fields} = changes;
+    const barCode = fields.barCode === undefined ? undefined : String(fields.barCode).trim();
+
+    const updates: Record<string, unknown> = {
+        [`${PATH}/${id}/updatedAt`]: new Date().toISOString(),
+    };
+    for (const [key, value] of Object.entries({...fields, ...(barCode === undefined ? {} : {barCode})})) {
+        updates[`${PATH}/${id}/${key}`] = value ?? null;
     }
-    if (typeof product.packageOption !== 'undefined') {
-        payload.packageOption = product.packageOption ?? null;
+    if (quantityDelta) {
+        updates[`${PATH}/${id}/quantity`] = increment(quantityDelta);
+    }
+    if (purchasePrice !== undefined) {
+        Object.assign(updates, costUpdates(id, purchasePrice));
+        updates[`${PATH}/${id}/purchasePrice`] = null; // where older versions kept it
     }
 
     try {
-        // Only the barcode-change path needs the extra read + multi-path
-        // dance below (to release the old claim and take the new one
-        // atomically with the product update); every other edit stays a
-        // plain partial update, unchanged from before.
-        if (typeof payload.barCode === 'string') {
-            const newBarCode = payload.barCode as string;
+        // Only a barcode change needs the extra read: the old claim is released
+        // and the new one taken in the same atomic write as the product.
+        if (barCode !== undefined) {
             const currentSnapshot = await get(child(ref(getDb(), PATH), `${id}/barCode`));
             const oldBarCode = currentSnapshot.exists() ? String(currentSnapshot.val()) : null;
 
-            if (oldBarCode !== newBarCode) {
-                const updates: Record<string, unknown> = {};
-                for (const [key, value] of Object.entries(payload)) {
-                    updates[`${PATH}/${id}/${key}`] = value;
-                }
-                if (oldBarCode) {
-                    updates[`${BARCODE_PATH}/${oldBarCode}`] = null;
-                }
-                updates[`${BARCODE_PATH}/${newBarCode}`] = id;
-
-                await update(ref(getDb()), updates);
-                return;
+            if (oldBarCode !== barCode) {
+                if (oldBarCode) updates[`${BARCODE_PATH}/${oldBarCode}`] = null;
+                updates[`${BARCODE_PATH}/${barCode}`] = id;
             }
         }
 
-        await update(child(ref(getDb(), PATH), id), payload);
+        await update(ref(getDb()), updates);
     } catch (error) {
-        return explainRejectedWrite(
-            error,
-            typeof payload.barCode === 'string' ? [payload.barCode] : [],
-            [id]
-        );
+        return explainRejectedWrite(error, barCode === undefined ? [] : [barCode], [id]);
     }
 }
 

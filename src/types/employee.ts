@@ -2,10 +2,13 @@ export interface Employee {
     id: string;
     name: string;
     active: boolean;
-    /** Plain-text PIN written by older versions of the app. New PINs are
-     * stored only as `pinHash`; the plain value is cleared on the next save. */
+    /** Whether a PIN is set. The PIN's hash lives in `employeePins/`, which no
+     * account can read — see lib/firebase/pins.ts. */
+    hasPin?: boolean;
+    /** Plain-text PIN / hash written by older versions of the app, readable by
+     * every staff account until they are moved (Settings -> "Protect cost prices
+     * and PINs") or the employee is saved again. */
     pin?: string | null;
-    /** SHA-256 of the PIN — see lib/utils/pin.ts. */
     pinHash?: string | null;
     createdAt?: string;
 }

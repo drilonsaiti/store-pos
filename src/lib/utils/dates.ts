@@ -36,6 +36,21 @@ export function isToday(iso: string): boolean {
 }
 
 
+/** Local midnight of the given day, moved by `offsetDays`. Uses calendar days,
+ * so it stays right across daylight-saving changes. */
+export function startOfDay(date: Date, offsetDays = 0): Date {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offsetDays);
+}
+
+/** Local midnight of a yyyy-mm-dd key, or null if it isn't a valid date (e.g.
+ * a date field the user has cleared). */
+export function parseDateKey(key: string): Date | null {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+    if (!match) return null;
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    return Number.isNaN(date.getTime()) ? null : date;
+}
+
 /** yyyy-mm-dd in LOCAL time. This is the canonical "which calendar day does
  * this timestamp belong to" helper — every day-bucketing feature (dashboard
  * revenue chart, top products, end-of-day report) keys off this, not a

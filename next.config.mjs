@@ -37,7 +37,8 @@ const csp = [
     "font-src 'self' data:",
     "media-src 'self' blob: mediastream:",
     "worker-src 'self' blob:",
-    `frame-src 'self' https://*.firebaseapp.com https://*.web.app${authDomainOrigin ? ` ${authDomainOrigin}` : ''}`,
+    // The database hosts are here for long-polling, which uses a hidden frame.
+    `frame-src 'self' ${firebaseDbHosts.join(' ')} https://*.firebaseapp.com https://*.web.app${authDomainOrigin ? ` ${authDomainOrigin}` : ''}`,
     "manifest-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",

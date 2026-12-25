@@ -1,14 +1,26 @@
 'use client';
 
 import * as React from 'react';
-import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {type Query, QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {PersistQueryClientProvider} from '@tanstack/react-query-persist-client';
-import {createSyncStoragePersister} from '@tanstack/query-sync-storage-persister';
 import {ThemeProvider} from 'next-themes';
 import {Toaster} from 'sonner';
 import {AuthProvider} from '@/components/auth/auth-provider';
+import {ProductsLiveSync} from '@/components/products/products-live-sync';
+import {createQueryCachePersister} from '@/lib/offline/query-cache';
+import {hasReadablePin} from '@/lib/utils/pin';
+import type {Employee} from '@/types/employee';
 
-const PERSISTED_QUERY_ROOTS = new Set(['products', 'employees', 'staff-role']);
+/** Only what the register needs to work offline after a reload. Sales history
+ * and cost prices are never written to the device. */
+const KEPT_ON_DEVICE = new Set(['products', 'employees', 'staff-role']);
+
+function isSafeToKeep({queryKey, state}: Query): boolean {
+    if (!KEPT_ON_DEVICE.has(String(queryKey[0]))) return false;
+    // Employees saved by an older version can still carry their PIN.
+    if (queryKey[0] === 'employees') return !(state.data as Employee[]).some(hasReadablePin);
+    return true;
+}
 
 export function Providers({children}: { children: React.ReactNode }) {
     const [queryClient] = React.useState(
@@ -20,18 +32,13 @@ export function Providers({children}: { children: React.ReactNode }) {
             })
     );
 
-    // Caches products/sales query results to localStorage so the POS still has
-    // last-known inventory to look up against immediately after a reload with
-    // no connection, per the offline requirement. Only available client-side —
-    // the server render always falls back to a plain QueryClientProvider.
-    const [persister] = React.useState(() =>
-        typeof window !== 'undefined'
-            ? createSyncStoragePersister({storage: window.localStorage, key: 'store-console:query-cache'})
-            : null
-    );
+    // Only available client-side — the server render always falls back to a
+    // plain QueryClientProvider.
+    const [persister] = React.useState(() => (typeof window !== 'undefined' ? createQueryCachePersister() : null));
 
     const content = (
         <AuthProvider>
+            <ProductsLiveSync/>
             {children}
             <Toaster position="top-center" richColors closeButton/>
         </AuthProvider>
@@ -45,14 +52,9 @@ export function Providers({children}: { children: React.ReactNode }) {
                     persistOptions={{
                         persister,
                         maxAge: 1000 * 60 * 60 * 24,
-                        // Only what the POS needs to work offline after a
-                        // reload. Sales history grows without limit and would
-                        // fill localStorage (~5 MB) — which the offline sale
-                        // queue shares — so it is never written there.
                         dehydrateOptions: {
-                            shouldDehydrateQuery: (q) =>
-                                q.state.status === 'success' &&
-                                PERSISTED_QUERY_ROOTS.has(String(q.queryKey[0])),
+                            shouldDehydrateQuery: (q) => q.state.status === 'success' && isSafeToKeep(q),
+                            shouldDehydrateMutation: () => false,
                         },
                     }}
                 >

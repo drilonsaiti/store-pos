@@ -4,19 +4,20 @@ import {useState} from 'react';
 import {Delete} from 'lucide-react';
 import {Dialog, DialogContent, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {cn} from '@/lib/utils/cn';
+import type {PinCheck} from '@/lib/firebase/pins';
 
 interface Props {
     open: boolean;
     employeeName: string;
     onOpenChange: (open: boolean) => void;
-    /** Return true if the PIN was correct — the dialog handles clearing/error UI either way. */
-    onSubmit: (pin: string) => boolean | Promise<boolean>;
+    /** Checks the PIN — the dialog handles clearing and the error text. */
+    onSubmit: (pin: string) => Promise<PinCheck>;
 }
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back'];
 
-/** Simple 4-digit touch keypad — deliberately no lockout/rate-limiting; this
- * is shift attribution, not account security (see EmployeeFormDialog note). */
+/** Simple 4-digit touch keypad. The database limits how fast PINs can be tried
+ * (see lib/firebase/pins.ts); this is still shift attribution, not a login. */
 export function EmployeePinDialog({
     open,
     employeeName,
@@ -24,14 +25,15 @@ export function EmployeePinDialog({
     onSubmit,
 }: Props) {
     const [pin, setPin] = useState('');
-    const [error, setError] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [checking, setChecking] = useState(false);
 
     const handleDigit = async (digit: string) => {
-        if (pin.length >= 4) return;
+        if (checking || pin.length >= 4) return;
 
         const nextPin = `${pin}${digit}`;
 
-        setError(false);
+        setError(null);
 
         if (nextPin.length < 4) {
             setPin(nextPin);
@@ -39,20 +41,24 @@ export function EmployeePinDialog({
         }
 
         setPin(nextPin);
-        const ok = await onSubmit(nextPin);
+        setChecking(true);
+        const result = await onSubmit(nextPin);
+        setChecking(false);
 
-        if (!ok) {
-            setError(true);
+        if (result !== 'correct') {
+            setError(
+                result === 'wrong'
+                    ? 'Incorrect PIN, try again'
+                    : 'Could not check the PIN. A connection is needed.'
+            );
             setPin('');
-            return;
         }
-
-        setPin(nextPin);
     };
 
     const handleBackspace = () => {
+        if (checking) return;
         setPin((current) => current.slice(0, -1));
-        setError(false);
+        setError(null);
     };
 
     return (
@@ -82,11 +88,12 @@ export function EmployeePinDialog({
                     ))}
                 </div>
 
-                {error && (
-                    <p className="text-center text-sm text-destructive">
-                        Incorrect PIN, try again
-                    </p>
-                )}
+                <p className="min-h-5 text-center text-sm text-destructive" role="alert">
+                    {error}
+                </p>
+                <span className="sr-only" role="status">
+                    {checking ? 'Checking PIN…' : ''}
+                </span>
 
                 <div className="grid grid-cols-3 gap-2">
                     {KEYS.map((key, i) =>

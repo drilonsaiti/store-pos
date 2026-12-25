@@ -1,14 +1,22 @@
 import {afterAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {get, ref} from 'firebase/database';
 import type {Database} from 'firebase/database';
-import {clearData, staffDb, teardownTestEnv} from './emulator-helpers';
+import {cashierDb, clearData, seed, staffDb, teardownTestEnv} from './emulator-helpers';
+import {createEmployee, getEmployees, updateEmployee} from '../employees';
+import {checkEmployeePin} from '../pins';
+import {getProductCosts} from '../product-costs';
+import {protectSensitiveData} from '../protect-data';
+import {hashPin} from '../../utils/pin';
 import {ProductInput} from "../../../types/product";
 import {
     bulkCreateProducts,
     createProduct,
     deleteProduct,
     DuplicateBarcodeError,
-    getProducts, incrementProductQuantity,
+    getProducts,
+    incrementProductQuantity,
+    ProductWriteRejectedError,
+    subscribeToProducts,
     updateProduct
 } from "../products";
 import type * as ClientModule from '../client';
@@ -178,6 +186,104 @@ describe('updateProduct — barcode reassignment', () => {
 
         const claim = await get(ref(state.db as Database, 'barcodes/same-code'));
         expect(claim.val()).toBe(product.id);
+    });
+});
+
+describe('subscribeToProducts', () => {
+    it('groups a burst of changes, and always ends on the latest', async () => {
+        const product = await createProduct(makeProductInput({quantity: 0}));
+        const seen: number[] = [];
+        const unsubscribe = subscribeToProducts((list) => seen.push(list[0]?.quantity ?? NaN), () => {});
+
+        for (let i = 0; i < 20; i++) await incrementProductQuantity(product.id, 1);
+        await vi.waitFor(() => expect(seen.at(-1)).toBe(20));
+        unsubscribe();
+
+        expect(seen.length).toBeLessThan(20);
+    });
+});
+
+describe('updateProduct — stock and cost', () => {
+    it('keeps sales made while the edit form was open', async () => {
+        const product = await createProduct(makeProductInput({quantity: 10}));
+        await incrementProductQuantity(product.id, -3); // sold meanwhile
+
+        await updateProduct(product.id, {name: 'New name'});
+        expect((await getProducts())[0]).toMatchObject({name: 'New name', quantity: 7});
+
+        await updateProduct(product.id, {quantityDelta: 5});
+        expect((await getProducts())[0]?.quantity).toBe(12);
+    });
+
+    it('stores the cost where cashiers cannot read it, with its history', async () => {
+        const product = await createProduct(makeProductInput({purchasePrice: 5}));
+        await updateProduct(product.id, {purchasePrice: 6});
+
+        expect(await getProductCosts()).toEqual({[product.id]: 6});
+        const stored = await get(ref(state.db as Database, `products/${product.id}`));
+        expect(stored.val()).not.toHaveProperty('purchasePrice');
+
+        state.db = await cashierDb();
+        await expect(getProductCosts()).rejects.toThrow();
+        await expect(updateProduct(product.id, {price: 1})).rejects.toThrow(ProductWriteRejectedError);
+        await expect(updateProduct(product.id, {name: 'Renamed', quantityDelta: 1})).resolves.toBeUndefined();
+    });
+});
+
+describe('protectSensitiveData — moving what older versions left readable', () => {
+    it('moves costs and PINs, keeps the PINs working, and can run twice', async () => {
+        await seed(async (adminDb) => {
+            const old = {name: 'Old', price: 10, quantity: 1, saleUnit: 'piece'};
+            await adminDb.ref('products/a').set({...old, barCode: '1', purchasePrice: 4});
+            await adminDb.ref('products/b').set({...old, barCode: '2', purchasePrice: 0});
+            await adminDb.ref('employees/plain').set({name: 'Ana', active: true, pin: '1234'});
+            await adminDb.ref('employees/hashed').set({name: 'Ben', active: true, pinHash: await hashPin('hashed', '5678')});
+            await adminDb.ref('employees/none').set({name: 'Cam', active: true});
+        });
+
+        expect(await protectSensitiveData()).toEqual({costs: 2, pins: 2});
+        expect(await protectSensitiveData()).toEqual({costs: 0, pins: 0});
+        expect(await getProductCosts()).toEqual({a: 4, b: 0});
+
+        const employees = await getEmployees();
+        expect(JSON.stringify(employees)).not.toMatch(/1234|pinHash/);
+        expect(employees.map((e) => Boolean(e.hasPin))).toEqual([true, true, false]);
+
+        const [ana, ben] = employees;
+        expect(await checkEmployeePin(ana!, '1234', 'staff-1')).toBe('correct');
+        expect(await checkEmployeePin(ben!, '0000', 'staff-1')).toBe('wrong');
+        expect(await checkEmployeePin(ben!, '5678', 'staff-1')).toBe('correct');
+    });
+
+    it('is refused for a cashier', async () => {
+        await seed(async (adminDb) => {
+            await adminDb.ref('employees/e').set({name: 'Ana', active: true, pin: '1234'});
+        });
+        state.db = await cashierDb();
+        await expect(protectSensitiveData()).rejects.toThrow();
+    });
+});
+
+describe('checkEmployeePin — checked by the database', () => {
+    it('works for a cashier, who cannot read the hash, and slows down guessing', async () => {
+        const ana = await createEmployee({name: 'Ana', active: true, pin: '4821'});
+        state.db = await cashierDb('till-1');
+
+        const started = Date.now();
+        expect(await checkEmployeePin(ana, '0000', 'till-1')).toBe('wrong');
+        expect(await checkEmployeePin(ana, '1111', 'till-1')).toBe('wrong');
+        expect(await checkEmployeePin(ana, '4821', 'till-1')).toBe('correct');
+        expect(Date.now() - started).toBeGreaterThan(2_000);
+    });
+
+    it('follows a changed or removed PIN', async () => {
+        const ana = await createEmployee({name: 'Ana', active: true, pin: '4821'});
+        await updateEmployee(ana.id, {pin: '9999'});
+        expect(await checkEmployeePin(ana, '4821', 'staff-1')).toBe('wrong');
+        await updateEmployee(ana.id, {name: 'Ana B'}); // PIN untouched
+        expect(await checkEmployeePin(ana, '9999', 'staff-1')).toBe('correct');
+        await updateEmployee(ana.id, {pin: null});
+        expect((await getEmployees())[0]).toMatchObject({name: 'Ana B', hasPin: false});
     });
 });
 

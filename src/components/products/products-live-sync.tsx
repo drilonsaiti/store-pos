@@ -2,34 +2,25 @@
 
 import {useEffect} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
-import {subscribeToProducts} from '@/lib/firebase/products';
+import {useAuth} from '@/components/auth/auth-provider';
+import {onLiveProducts, stopLiveProducts} from '@/lib/firebase/products-live';
 
 /**
- * Keeps the cached product list in step with the database in real time, so a
- * register left open all day sees products, prices and stock changed on
- * other devices — instead of scanning a product added elsewhere and getting
- * "not found". Mounted once, in AppShell.
+ * Passes live product changes on to the query cache, so a register left open all
+ * day sees products, prices and stock changed on other devices. Mounted once, in
+ * Providers — above the pages, so changing page doesn't restart the listener.
+ * AppShell and useProducts() start it when products are first needed.
  */
 export function ProductsLiveSync() {
     const queryClient = useQueryClient();
+    const {user, loading} = useAuth();
+    const signedOut = !loading && !user;
+
+    useEffect(() => onLiveProducts((products) => queryClient.setQueryData(['products'], products)), [queryClient]);
 
     useEffect(() => {
-        let unsubscribe: (() => void) | undefined;
-        try {
-            unsubscribe = subscribeToProducts(
-                (products) => {
-                    queryClient.setQueryData(['products'], products);
-                },
-                () => {
-                    // Permission or connection problem — the regular query
-                    // keeps working and reports its own errors.
-                }
-            );
-        } catch {
-            // Firebase not configured.
-        }
-        return () => unsubscribe?.();
-    }, [queryClient]);
+        if (signedOut) stopLiveProducts();
+    }, [signedOut]);
 
     return null;
 }

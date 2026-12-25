@@ -29,6 +29,43 @@ export function normalizeSearchText(text: string): string {
         .replace(/\s+/g, ' ');
 }
 
+/** Normalizing is by far the slowest part of a search, and product names hardly
+ * ever change, so each name is only normalized once. */
+const normalizedNames = new Map<string, string>();
+const MAX_REMEMBERED_NAMES = 50_000;
+
+function normalizeOnce(name: string): string {
+    let normalized = normalizedNames.get(name);
+    if (normalized === undefined) {
+        if (normalizedNames.size >= MAX_REMEMBERED_NAMES) normalizedNames.clear();
+        normalized = normalizeSearchText(name);
+        normalizedNames.set(name, normalized);
+    }
+    return normalized;
+}
+
+/** Products whose name contains every word of the query, or whose barcode
+ * contains the query. Stops as soon as `limit` matches are found. */
+export function searchProducts<T extends {name: string; barCode: string}>(
+    products: T[],
+    query: string,
+    limit = Infinity
+): T[] {
+    const barcode = query.trim().toLowerCase();
+    if (!barcode) return products.slice(0, limit);
+    const words = normalizeSearchText(query).split(' ');
+
+    const matches: T[] = [];
+    for (const product of products) {
+        if (matches.length >= limit) break;
+        const name = normalizeOnce(product.name);
+        if (words.every((word) => name.includes(word)) || product.barCode.toLowerCase().includes(barcode)) {
+            matches.push(product);
+        }
+    }
+    return matches;
+}
+
 /**
  * True if every word in the query appears somewhere in the target, after
  * normalization — so "eks 250" matches "Eks Pjeshkë 250 ml" even though

@@ -429,3 +429,37 @@ describe('parseProductsCsv — duplicate barcode detection', () => {
         expect(errors).toEqual([]);
     });
 });
+
+describe('parseProductsCsv — values that used to slip through', () => {
+    const header = 'name,barCode,price,purchasePrice,quantity\n';
+
+    it.each([
+        ['price', 'Widget,1,,1,1', 'Missing price'],
+        ['quantity', 'Widget,1,1,1, ', 'Missing quantity'],
+        ['purchase price', 'Widget,1,1,,1', 'Invalid purchase price'],
+    ])('reports a blank %s instead of importing 0', (_name, row, message) => {
+        const {rows, errors} = parseProductsCsv(header + row);
+        expect(rows).toHaveLength(0);
+        expect(errors).toEqual([{row: 2, message}]);
+    });
+
+    it('skips a barcode the database cannot store, and keeps the other rows', () => {
+        const {rows, errors} = parseProductsCsv(`${header}Bad,12/34.5,1,1,1\nGood,123,1,1,1`);
+        expect(rows.map((r) => r.data.barCode)).toEqual(['123']);
+        expect(errors[0]?.row).toBe(2);
+    });
+
+    it('neither needs nor keeps a cost price for cashiers', () => {
+        const {rows, errors} = parseProductsCsv(`${header}Widget,1,2,9,3`, new Set(), {withCost: false});
+        expect(errors).toHaveLength(0);
+        expect(rows[0]?.data).not.toHaveProperty('purchasePrice');
+        expect(parseProductsCsv('name,barCode,price,quantity\nWidget,1,2,3', new Set(), {withCost: false}).rows).toHaveLength(1);
+    });
+
+    it('only exports the cost column when costs are given', () => {
+        const product = {id: 'p1', name: 'Widget', barCode: '1', price: 2, quantity: 3, saleUnit: 'piece' as const};
+        expect(productsToCsv([product])).not.toContain('purchasePrice');
+        const {rows} = parseProductsCsv(productsToCsv([product], () => 1.5));
+        expect(rows[0]?.data.purchasePrice).toBe(1.5);
+    });
+});

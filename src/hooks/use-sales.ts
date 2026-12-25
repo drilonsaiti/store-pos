@@ -4,27 +4,38 @@ import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import * as api from '@/lib/firebase/sales';
 import type {Refund, Sale, SaleInput} from '@/types/sale';
 import {toast} from 'sonner';
-import {StockDelta} from "@/lib/utils/stock";
+import type {StockDelta} from '@/lib/utils/stock';
+import {startOfDay} from '@/lib/utils/dates';
 
 const SALES_KEY = ['sales'] as const;
 
-export function useSales() {
-    return useQuery({queryKey: SALES_KEY, queryFn: api.getSales, staleTime: 15_000});
+/** Every sale ever made. This downloads the full history, so only use it when
+ * the user explicitly asks for "all time". */
+export function useSales({enabled = true}: {enabled?: boolean} = {}) {
+    return useQuery({queryKey: SALES_KEY, queryFn: api.getSales, staleTime: 15_000, enabled});
 }
 
-/** Sales from the last `days` local days (today included) — what the
- * dashboard needs, without downloading the full history. */
-export function useRecentSales(days: number) {
+/** Sales between two moments. Only that slice is downloaded. */
+export function useSalesBetween(start: Date, end?: Date, {enabled = true}: {enabled?: boolean} = {}) {
+    const startIso = start.toISOString();
+    const endIso = end?.toISOString();
     return useQuery({
-        queryKey: ['sales', 'recent', days],
-        queryFn: () => {
-            const start = new Date();
-            start.setHours(0, 0, 0, 0);
-            start.setDate(start.getDate() - (days - 1));
-            return api.getSalesBetween(start.toISOString());
-        },
+        queryKey: ['sales', 'between', startIso, endIso ?? null],
+        queryFn: () => api.getSalesBetween(startIso, endIso),
         staleTime: 15_000,
+        enabled,
     });
+}
+
+/** Sales from the last `days` local days, today included. */
+export function useRecentSales(days: number, options: {enabled?: boolean} = {}) {
+    return useSalesBetween(startOfDay(new Date(), 1 - days), undefined, options);
+}
+
+/** Sales of one local calendar day. */
+export function useSalesOnDay(day: Date) {
+    const start = startOfDay(day);
+    return useSalesBetween(start, new Date(startOfDay(day, 1).getTime() - 1));
 }
 
 export function useSale(id: string | undefined) {
@@ -56,12 +67,16 @@ export function useDeleteSale() {
         mutationFn: (id: string) => api.deleteSale(id),
         onMutate: async (id) => {
             await queryClient.cancelQueries({queryKey: SALES_KEY});
-            const previous = queryClient.getQueryData<Sale[]>(SALES_KEY);
-            queryClient.setQueryData<Sale[]>(SALES_KEY, (old) => old?.filter((s) => s.id !== id));
+            // Every cached list (today, last 7 days, all time, ...) starts with
+            // this key. Single sales do too, but those aren't arrays.
+            const previous = queryClient.getQueriesData<unknown>({queryKey: SALES_KEY});
+            queryClient.setQueriesData<unknown>({queryKey: SALES_KEY}, (old: unknown) =>
+                Array.isArray(old) ? (old as Sale[]).filter((s) => s.id !== id) : old
+            );
             return {previous};
         },
         onError: (err, _id, context) => {
-            queryClient.setQueryData(SALES_KEY, context?.previous);
+            context?.previous.forEach(([key, data]) => queryClient.setQueryData(key, data));
             toast.error(
                 (err as { code?: string })?.code === 'PERMISSION_DENIED'
                     ? 'Only the store owner can delete sales.'
@@ -91,15 +106,10 @@ export function useRefundSale() {
             toast.success('Refund recorded');
         },
         onError: (error) => {
-            if (error instanceof api.RefundStockNotAppliedError) {
-                // The refund itself was saved — refresh so the sale shows it,
-                // with its "Restock now" action.
-                queryClient.invalidateQueries({queryKey: SALES_KEY});
-                toast.warning(error.message);
-                return;
-            }
+            // The sale on screen may be out of date (refunded elsewhere).
+            queryClient.invalidateQueries({queryKey: SALES_KEY});
             toast.error(
-                error instanceof Error && error.name === 'RefundExceedsAvailableError'
+                error instanceof api.RefundExceedsAvailableError
                     ? error.message
                     : 'Could not process the refund. Try again.'
             );

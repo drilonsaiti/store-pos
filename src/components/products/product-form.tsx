@@ -1,27 +1,44 @@
 'use client';
 
+import {useState} from 'react';
 import {useForm, useWatch} from 'react-hook-form';
 import {zodResolver} from '@hookform/resolvers/zod';
 import {useRouter} from 'next/navigation';
 import {
     type ProductFormInput,
     type ProductFormValues,
+    editProductSchema,
     productSchema,
 } from '@/lib/validation/product-schema';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {Card, CardContent} from '@/components/ui/card';
+import {useCanManage} from '@/hooks/use-staff-role';
+import {useFormatCurrency} from '@/hooks/use-currency';
 import type {Product, ProductInput} from '@/types/product';
 
 interface Props {
+    /** The product to edit, or just prefilled fields for a new one (no id).
+     * For owners, `purchasePrice` holds the current cost. */
     product?: Product;
-    onSubmit: (values: ProductInput) => Promise<void>;
+    /** Show the cost price field. Owners only. */
+    showCost: boolean;
+    /** `initial` is the product as it was when the form opened. */
+    onSubmit: (values: ProductInput, initial: Product | undefined) => Promise<void>;
     submitLabel: string;
 }
 
-export function ProductForm({product, onSubmit, submitLabel}: Props) {
+export function ProductForm({product, showCost, onSubmit, submitLabel}: Props) {
     const router = useRouter();
+    const fmt = useFormatCurrency();
+    const canManage = useCanManage();
+    const isEditing = Boolean(product?.id);
+    // Cashiers can rename a product and correct its stock. What it costs and how
+    // it is scanned is the owner's to change; the database enforces this too.
+    const pricingLocked = isEditing && !canManage;
+    // Stock can change while the form is open, so compare with what was shown.
+    const [initial] = useState(product);
 
     const {
         register,
@@ -29,12 +46,12 @@ export function ProductForm({product, onSubmit, submitLabel}: Props) {
         control,
         formState: {errors, isSubmitting},
     } = useForm<ProductFormInput, unknown, ProductFormValues>({
-        resolver: zodResolver(productSchema),
+        resolver: zodResolver(isEditing ? editProductSchema : productSchema),
         defaultValues: {
             name: product?.name ?? '',
             barCode: product?.barCode ?? '',
             price: product?.price ?? 0,
-            purchasePrice: product?.purchasePrice ?? 0,
+            purchasePrice: showCost ? (product?.purchasePrice ?? 0) : undefined,
             quantity: product?.quantity ?? 0,
             saleUnit: product?.saleUnit ?? 'piece',
             weightUnit: product?.weightUnit ?? 'kg',
@@ -64,7 +81,7 @@ export function ProductForm({product, onSubmit, submitLabel}: Props) {
             name: values.name,
             barCode: values.barCode,
             price: values.price,
-            purchasePrice: values.purchasePrice,
+            ...(showCost && values.purchasePrice !== undefined ? {purchasePrice: values.purchasePrice} : {}),
             quantity: values.quantity,
             saleUnit: values.saleUnit,
             weightUnit: values.weightUnit ?? 'kg',
@@ -80,7 +97,7 @@ export function ProductForm({product, onSubmit, submitLabel}: Props) {
                     : null,
         };
 
-        await onSubmit(productInput);
+        await onSubmit(productInput, initial);
     });
 
     return (
@@ -106,6 +123,19 @@ export function ProductForm({product, onSubmit, submitLabel}: Props) {
                         )}
                     </div>
 
+                    {pricingLocked ? (
+                        <div className="rounded-md bg-secondary p-3 text-sm">
+                            <p className="tabular">Barcode: {product?.barCode}</p>
+                            <p className="tabular">
+                                Price: {fmt(product?.price ?? 0)}
+                                {product?.saleUnit === 'weight' && ` per ${product.weightUnit ?? 'kg'}`}
+                            </p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                                Only the store owner can change these.
+                            </p>
+                        </div>
+                    ) : (
+                        <>
                     <div className="flex flex-col gap-1.5">
                         <Label htmlFor="barCode">Barcode</Label>
                         <Input
@@ -202,7 +232,7 @@ export function ProductForm({product, onSubmit, submitLabel}: Props) {
                             )}
                         </div>
 
-                        <div className="flex flex-col gap-1.5">
+                        {showCost && (<div className="flex flex-col gap-1.5">
                             <Label htmlFor="purchasePrice">
                                 Purchase price
                             </Label>
@@ -221,8 +251,10 @@ export function ProductForm({product, onSubmit, submitLabel}: Props) {
                                     {errors.purchasePrice.message}
                                 </p>
                             )}
-                        </div>
+                        </div>)}
                     </div>
+                        </>
+                    )}
 
                     <div className="flex flex-col gap-1.5">
                         <Label htmlFor="quantity">
@@ -235,7 +267,7 @@ export function ProductForm({product, onSubmit, submitLabel}: Props) {
                             id="quantity"
                             type="number"
                             step={saleUnit === 'weight' ? '0.01' : '1'}
-                            min="0"
+                            {...(isEditing ? {} : {min: 0})}
                             {...register('quantity')}
                             aria-invalid={Boolean(errors.quantity)}
                         />
@@ -247,7 +279,7 @@ export function ProductForm({product, onSubmit, submitLabel}: Props) {
                         )}
                     </div>
 
-                    {saleUnit === 'piece' && (
+                    {saleUnit === 'piece' && !pricingLocked && (
                         <div className="flex flex-col gap-3 rounded-md border p-3">
                             <label className="flex items-center gap-2 text-sm font-medium">
                                 <input

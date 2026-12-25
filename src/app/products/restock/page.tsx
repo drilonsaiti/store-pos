@@ -22,7 +22,7 @@ import {
     findProductByNameOrBarcode,
     normalizeBarcode,
 } from '@/lib/utils/barcode';
-import {matchesSearchQuery} from '@/lib/utils/search';
+import {searchProducts} from '@/lib/utils/search';
 import {playScanSuccess, playScanError} from '@/lib/utils/feedback';
 import {formatDateTime} from '@/lib/utils/dates';
 import type {Product} from '@/types/product';
@@ -70,19 +70,10 @@ export default function RestockPage() {
         setScannerOpen(true);
     }, []);
 
-    const suggestions = useMemo(() => {
-        const q = inputValue.trim();
-
-        if (!q) return [];
-
-        return products
-            .filter(
-                (p) =>
-                    matchesSearchQuery(p.name, q) ||
-                    normalizeBarcode(p.barCode).includes(normalizeBarcode(q)),
-            )
-            .slice(0, 6);
-    }, [inputValue, products]);
+    const suggestions = useMemo(
+        () => (inputValue.trim() ? searchProducts(products, inputValue, 6) : []),
+        [inputValue, products],
+    );
 
     const openForProduct = useCallback((product: Product) => {
         setPendingProduct(product);

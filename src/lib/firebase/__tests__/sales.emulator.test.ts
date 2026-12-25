@@ -1,7 +1,7 @@
 import {afterAll, beforeEach, describe, expect, it, vi} from 'vitest';
-import {get, ref} from 'firebase/database';
+import {get, ref, remove} from 'firebase/database';
 import type {Database} from 'firebase/database';
-import {clearData, staffDb, teardownTestEnv} from './emulator-helpers';
+import {cashierDb, clearData, seed, staffDb, teardownTestEnv} from './emulator-helpers';
 import type * as ClientModule from '../client';
 
 const state = vi.hoisted(() => ({db: null as Database | null}));
@@ -23,7 +23,7 @@ import {Product, ProductInput} from "../../../types/product";
 import {SaleInput} from "../../../types/sale";
 import {createProduct} from "../products";
 import {computeStockDeltas} from "../../utils/stock";
-import {createSale, RefundExceedsAvailableError, refundSale, SaleNotFoundError} from "../sales";
+import {applyRefundStock, createSale, getSale, RefundExceedsAvailableError, refundSale, SaleNotFoundError} from "../sales";
 
 
 async function seedProduct(overrides: Partial<ProductInput> = {}): Promise<Product> {
@@ -48,6 +48,35 @@ function makeSaleInput(overrides: Partial<SaleInput> = {}): SaleInput {
         totalPrice: 0,
         totalQuantity: 0,
         ...overrides,
+    };
+}
+
+function saleOf(product: Product, quantity: number): SaleInput {
+    return makeSaleInput({
+        products: [
+            {
+                idProduct: product.id,
+                name: product.name,
+                barCode: product.barCode,
+                price: 10,
+                quantity,
+                date: new Date().toISOString(),
+            },
+        ],
+        totalPrice: 10 * quantity,
+        totalQuantity: quantity,
+    });
+}
+
+async function stockOf(product: Product): Promise<number> {
+    return (await get(ref(state.db as Database, `products/${product.id}/quantity`))).val() as number;
+}
+
+function refundOf(product: Product, quantity: number) {
+    return {
+        date: new Date().toISOString(),
+        amount: 10 * quantity,
+        lines: [{idProduct: product.id, name: product.name, quantity, price: 10}],
     };
 }
 
@@ -161,14 +190,47 @@ describe('createSale — atomic stock decrement (the original P0 bug)', () => {
 
     it('does not write a sale or its stock change twice when retried under the same id', async () => {
         const product = await seedProduct({quantity: 10});
-        const sale = makeSaleInput({totalPrice: 10, totalQuantity: 1});
+        const sale = saleOf(product, 1);
         const stockDeltas = [{productId: product.id, delta: -1}];
 
         await createSale(sale, stockDeltas, {saleId: 'fixed-sale-id'});
         await createSale(sale, stockDeltas, {saleId: 'fixed-sale-id', skipIfExists: true});
 
-        const qtySnap = await get(ref(state.db as Database, `products/${product.id}/quantity`));
-        expect(qtySnap.val()).toBe(9);
+        expect(await stockOf(product)).toBe(9);
+    });
+
+    it('is also safe when the retry could not check first (e.g. from another tab)', async () => {
+        const product = await seedProduct({quantity: 10});
+        const sale = saleOf(product, 1);
+        const stockDeltas = [{productId: product.id, delta: -1}];
+
+        await createSale(sale, stockDeltas, {saleId: 'fixed-sale-id'});
+        const again = await createSale(sale, stockDeltas, {saleId: 'fixed-sale-id'});
+
+        expect(again.id).toBe('fixed-sale-id');
+        expect(await stockOf(product)).toBe(9);
+    });
+
+    it('still saves the sale when one of its products was deleted meanwhile', async () => {
+        const kept = await seedProduct({quantity: 10});
+        const deleted = await seedProduct({quantity: 10});
+        await remove(ref(state.db as Database, `products/${deleted.id}`));
+
+        const created = await createSale(saleOf(kept, 2), [
+            {productId: kept.id, delta: -2},
+            {productId: deleted.id, delta: -1},
+        ]);
+
+        expect(await getSale(created.id)).not.toBeNull();
+        expect(await stockOf(kept)).toBe(8);
+        expect((await get(ref(state.db as Database, `products/${deleted.id}`))).exists()).toBe(false);
+    });
+
+    it('does not store cost prices on the sale', async () => {
+        const product = await seedProduct();
+        const sale = saleOf(product, 1);
+        const created = await createSale({...sale, products: sale.products.map((l) => ({...l, purchasePrice: 5}))}, []);
+        expect((await getSale(created.id))?.products[0]).not.toHaveProperty('purchasePrice');
     });
 
     it('allows a sale that takes stock exactly to zero', async () => {
@@ -424,5 +486,76 @@ describe('refundSale — atomic restock + over-refund protection (the other orig
                 []
             )
         ).rejects.toThrow(SaleNotFoundError);
+    });
+
+    it('records the refund and its restock together, also for a cashier', async () => {
+        const product = await seedProduct({quantity: 10});
+        const created = await createSale(saleOf(product, 5), [{productId: product.id, delta: -5}]);
+        state.db = await cashierDb();
+
+        await refundSale(created.id, refundOf(product, 2), [{productId: product.id, delta: 2}]);
+
+        expect(await stockOf(product)).toBe(7);
+        const sale = await getSale(created.id);
+        expect(sale?.refunds).toHaveLength(1);
+        expect(sale?.refunds?.[0]).not.toHaveProperty('stockApplied');
+    });
+
+    it('lets two partial refunds made at the same moment both through, each restocked once', async () => {
+        const product = await seedProduct({quantity: 10});
+        const created = await createSale(saleOf(product, 5), [{productId: product.id, delta: -5}]);
+
+        await Promise.all([
+            refundSale(created.id, refundOf(product, 1), [{productId: product.id, delta: 1}]),
+            refundSale(created.id, refundOf(product, 2), [{productId: product.id, delta: 2}]),
+        ]);
+
+        expect(await stockOf(product)).toBe(8);
+        expect((await getSale(created.id))?.refunds).toHaveLength(2);
+    });
+
+    it('still records a refund when the product no longer exists', async () => {
+        const product = await seedProduct({quantity: 10});
+        const created = await createSale(saleOf(product, 1), [{productId: product.id, delta: -1}]);
+        await remove(ref(state.db as Database, `products/${product.id}`));
+
+        await refundSale(created.id, refundOf(product, 1), [{productId: product.id, delta: 1}]);
+
+        expect((await getSale(created.id))?.refunds).toHaveLength(1);
+    });
+
+    it('counts refunds made with an older version (without a running total)', async () => {
+        const product = await seedProduct({quantity: 10});
+        await seed(async (adminDb) => {
+            await adminDb.ref('sale/old').set({
+                ...saleOf(product, 3),
+                refunds: {r0: refundOf(product, 2)},
+            });
+        });
+
+        await expect(refundSale('old', refundOf(product, 2), [])).rejects.toThrow(RefundExceedsAvailableError);
+        await expect(refundSale('old', refundOf(product, 1), [])).resolves.toBeDefined();
+        const raw = await get(ref(state.db as Database, 'sale/old/refundedTotal'));
+        expect(raw.val()).toBe(30);
+    });
+
+    it('finishes an older refund\u2019s restock exactly once, even from two devices', async () => {
+        const product = await seedProduct({quantity: 10});
+        await seed(async (adminDb) => {
+            await adminDb.ref('sale/old').set({
+                ...saleOf(product, 3),
+                refunds: {
+                    r0: {
+                        ...refundOf(product, 2),
+                        stockApplied: false,
+                        stockDeltas: [{productId: product.id, delta: 2}],
+                    },
+                },
+            });
+        });
+
+        await Promise.all([applyRefundStock('old', 'r0'), applyRefundStock('old', 'r0')]);
+
+        expect(await stockOf(product)).toBe(12);
     });
 });

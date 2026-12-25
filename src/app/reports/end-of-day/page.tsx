@@ -10,21 +10,19 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Skeleton} from '@/components/ui/skeleton';
 import {KpiCard} from '@/components/dashboard/kpi-card';
-import {useSales} from '@/hooks/use-sales';
+import {useSalesOnDay} from '@/hooks/use-sales';
 import {useFormatCurrency} from '@/hooks/use-currency';
 import {buildEndOfDayReport, toDateKey} from '@/lib/utils/reports';
-import {formatDateTime} from '@/lib/utils/dates';
+import {formatDateTime, parseDateKey, startOfDay} from '@/lib/utils/dates';
 import {getSaleNetTotal} from '@/lib/utils/refund';
 
 export default function EndOfDayReportPage() {
-    const {data: sales, isLoading} = useSales();
     const fmt = useFormatCurrency();
     const [dateInput, setDateInput] = useState(() => toDateKey(new Date()));
+    const day = useMemo(() => parseDateKey(dateInput) ?? startOfDay(new Date()), [dateInput]);
+    const {data: sales, isLoading, isError} = useSalesOnDay(day);
 
-    const report = useMemo(() => {
-        const [y, m, d] = dateInput.split('-').map(Number);
-        return buildEndOfDayReport(sales ?? [], new Date(y ?? 2000, (m ?? 1) - 1, d ?? 1));
-    }, [sales, dateInput]);
+    const report = useMemo(() => buildEndOfDayReport(sales ?? [], day), [sales, day]);
 
     return (
         <AppShell title="End of day report">
@@ -33,12 +31,19 @@ export default function EndOfDayReportPage() {
                     <Input type="date" value={dateInput} onChange={(e) => setDateInput(e.target.value)}
                            className="max-w-[180px]"/>
                     <Button asChild variant="outline">
-                        <Link href={`/print/eod-report/${dateInput}`} target="_blank">
+                        <Link href={`/print/eod-report/${toDateKey(day)}`} target="_blank">
                             <Printer className="h-4 w-4"/>
                             Print report
                         </Link>
                     </Button>
                 </div>
+
+                {isError && (
+                    <p className="text-sm text-destructive" role="alert">
+                        Could not load this day&apos;s sales, so the totals below are not complete. Check your
+                        connection and reload.
+                    </p>
+                )}
 
                 {isLoading ? (
                     <div className="grid grid-cols-3 gap-4">

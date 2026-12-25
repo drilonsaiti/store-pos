@@ -4,11 +4,9 @@ import {useEffect} from 'react';
 import {useRouter} from 'next/navigation';
 import {useAuth} from './auth-provider';
 import {ScanBarcode, ShieldAlert} from 'lucide-react';
-import {useQueryClient} from '@tanstack/react-query';
 import {Button} from '@/components/ui/button';
 import {useStaffRole} from '@/hooks/use-staff-role';
-import {signOutUser} from '@/lib/firebase/auth/auth';
-import {clearLocalAppData} from '@/lib/utils/clear-local-data';
+import {useSignOut} from '@/hooks/use-sign-out';
 
 /**
  * Gate for every authenticated screen. Renders nothing (a lightweight splash)
@@ -19,7 +17,7 @@ export function RequireAuth({children}: { children: React.ReactNode }) {
     const {user, loading} = useAuth();
     const {role} = useStaffRole();
     const router = useRouter();
-    const queryClient = useQueryClient();
+    const signOut = useSignOut();
 
     useEffect(() => {
         if (!loading && !user) {
@@ -60,12 +58,7 @@ export function RequireAuth({children}: { children: React.ReactNode }) {
                 </div>
                 <Button
                     variant="outline"
-                    onClick={async () => {
-                        await signOutUser();
-                        queryClient.clear();
-                        clearLocalAppData();
-                        router.replace('/login');
-                    }}
+                    onClick={() => void signOut()}
                 >
                     Sign Out
                 </Button>

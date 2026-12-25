@@ -23,6 +23,7 @@ import Link from 'next/link';
 import {FileBarChart, UsersRound} from 'lucide-react';
 import {useScannerEnginePreference} from '@/hooks/use-scanner-engine-preference';
 import {SCANNER_ENGINE_OPTIONS} from '@/lib/scanner/registry';
+import {ProtectDataCard} from '@/components/settings/protect-data-card';
 
 const THEMES = [
     {value: 'light', label: 'Light'},
@@ -62,6 +63,8 @@ export default function SettingsPage() {
     return (
         <AppShell title="Settings">
             <div className="flex flex-col gap-6 p-4 md:p-6">
+                <ProtectDataCard/>
+
                 <Card className="max-w-md">
                     <CardHeader>
                         <CardTitle>Appearance</CardTitle>

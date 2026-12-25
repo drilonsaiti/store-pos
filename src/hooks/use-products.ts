@@ -3,16 +3,20 @@
 import {useMemo} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import * as api from '@/lib/firebase/products';
-import type {Product, ProductInput} from '@/types/product';
+import {getLiveProducts} from '@/lib/firebase/products-live';
+import type {Product, ProductInput, ProductUpdate} from '@/types/product';
 import {buildBarcodeIndex} from '@/lib/utils/barcode';
+import {PRODUCT_COSTS_KEY} from './use-product-costs';
 import {toast} from 'sonner';
 
 const PRODUCTS_KEY = ['products'] as const;
 
+
 export function useProducts() {
     return useQuery({
         queryKey: PRODUCTS_KEY,
-        queryFn: api.getProducts,
+        // Answered from the app-wide live listener, not a separate download.
+        queryFn: getLiveProducts,
         staleTime: 30_000,
     });
 }
@@ -36,7 +40,11 @@ export function useCreateProduct() {
     return useMutation({
         mutationFn: (product: ProductInput) => api.createProduct(product),
         onSuccess: (created) => {
-            queryClient.setQueryData<Product[]>(PRODUCTS_KEY, (old) => (old ? [created, ...old] : [created]));
+            // The live listener may have delivered it already.
+            queryClient.setQueryData<Product[]>(PRODUCTS_KEY, (old) =>
+                old?.some((p) => p.id === created.id) ? old : [created, ...(old ?? [])]
+            );
+            queryClient.invalidateQueries({queryKey: PRODUCT_COSTS_KEY});
             toast.success('Product added');
         },
         onError: (error) =>
@@ -53,7 +61,11 @@ export function useBulkCreateProducts() {
     return useMutation({
         mutationFn: (products: ProductInput[]) => api.bulkCreateProducts(products),
         onSuccess: (created) => {
-            queryClient.setQueryData<Product[]>(PRODUCTS_KEY, (old) => (old ? [...created, ...old] : created));
+            queryClient.setQueryData<Product[]>(PRODUCTS_KEY, (old) => {
+                const known = new Set(old?.map((p) => p.id));
+                return [...created.filter((p) => !known.has(p.id)), ...(old ?? [])];
+            });
+            queryClient.invalidateQueries({queryKey: PRODUCT_COSTS_KEY});
             toast.success(`Imported ${created.length} product${created.length === 1 ? '' : 's'}`);
         },
         onError: (error) =>
@@ -68,10 +80,11 @@ export function useBulkCreateProducts() {
 export function useUpdateProduct() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: ({id, product}: { id: string; product: Partial<ProductInput> }) =>
-            api.updateProduct(id, product),
+        mutationFn: ({id, changes}: { id: string; changes: ProductUpdate }) =>
+            api.updateProduct(id, changes),
         onSuccess: () => {
             queryClient.invalidateQueries({queryKey: PRODUCTS_KEY});
+            queryClient.invalidateQueries({queryKey: PRODUCT_COSTS_KEY});
             toast.success('Product updated');
         },
         onError: (error) =>

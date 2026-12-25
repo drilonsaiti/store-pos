@@ -1,23 +1,74 @@
 # Review fixes
 
-Changes from the security / performance / UI review. Typecheck, lint, the
-unit tests (175) and `next build` all pass.
+Two rounds: this one (25 December) and the first (18 December, further down).
+Where they differ, this one is right.
 
 ## Before you deploy
 
-1. **Deploy the new database rules**: `firebase deploy --only database`.
-   The app works with the old rules too, but roles, the "not on the staff list"
-   screen and the date index need the new ones.
-2. **Roles are opt-in.** Existing `staff/<uid>: true` entries stay full owners.
-   To restrict someone, set their entry to `"cashier"` (see README → Roles).
-3. **Run the emulator tests** (`npm run test:emulator`). They were updated for
-   the new rules but could not be run in the environment these changes were
-   made in.
-4. Smoke-test a real sale, an offline sale, a refund and sign-out on a test
-   project, and check the browser console for Content-Security-Policy errors.
-   If a custom Firebase setup is blocked, build with `CSP_REPORT_ONLY=true`.
+1. **Deploy the database rules, then the app right after**
+   (`firebase deploy --only database`). In between, old versions can sell but
+   not refund or edit products.
+2. **Reload the app on every register.**
+3. **Move old data**: sign in as an owner, open Settings and press "Move them
+   now" under *Protect cost prices and PINs*.
+4. **Set roles.** Every existing `staff/<uid>: true` entry is an owner. The
+   cashier limits only apply to entries set to `"cashier"`.
+5. Run `npm run test:emulator` once against the official Firebase emulator, and
+   try a sale, an offline sale, a refund and a PIN on a test project.
 
-## Offline sales (data-loss bugs)
+## Second round — 25 December
+
+### Security (enforced by the database rules)
+
+- Sales can be created but never changed. Before, a cashier couldn't delete a
+  sale but could overwrite it, backdate it or change who made it.
+- Refunds are capped at what the customer paid, using a running total the rules
+  check on every refund.
+- `staff/<uid>: false` now means no access. It used to give full cashier access.
+- Cashiers can't change prices, barcodes or packages of existing products, or
+  free a barcode.
+- Cost prices moved to `productCosts/` (owners only) and are no longer stored
+  on sales or on the device. Each change is kept in a history.
+- PIN hashes moved to `employeePins/`, which nobody can read. The rules check a
+  PIN and allow one try per second, so no Cloud Function is needed.
+- Unknown fields, oversized text and barcodes that aren't plain codes are
+  refused.
+- `papaparse`, `es-toolkit` and `parse5` updated; `npm audit`: 0.
+
+### Stock
+
+- Editing a product sends only what changed, and stock as a difference. Saving
+  the form no longer undoes sales made while it was open.
+- A refund and its restock are one atomic write. "Restock Now" remains only for
+  refunds saved by the previous version, and can't run twice.
+- Products with negative stock can be edited.
+- An emptied price or quantity, and a blank CSV cell, is an error, not 0. One bad
+  barcode no longer makes a whole CSV import fail.
+- A sale is still saved if one of its products was deleted meanwhile.
+
+### Performance
+
+- One live product listener for the whole app. Changing page downloads nothing
+  (was the full catalog), and first load downloads it once (was twice).
+- Sales page: Today / 7 days / 30 days / All time, default 7 days. A complete
+  sale ID is found in all sales. End-of-day reports load one day.
+- Search normalizes each product name once.
+- The on-device product list moved from localStorage to IndexedDB, so a large
+  catalog can't crowd out offline sales.
+- Bursts of product changes are grouped.
+
+### Offline
+
+- **The service worker was never registered**, so reloading without a connection
+  showed the browser's error page. It is now, with build files served from the
+  device and a 4-second limit on pages.
+- The security policy allows the hidden frame Firebase uses for long-polling.
+
+---
+
+## First round — 18 December
+
+### Offline sales (data-loss bugs)
 
 - Queued sales now sync on app load, when the database connection returns, and
   every 30 s while any are waiting — not only on the browser's `online` event.
@@ -36,7 +87,7 @@ unit tests (175) and `next build` all pass.
   write for the same key — so a slow write can't be recorded twice.
 - The open cart survives a page reload.
 
-## Stock and refunds
+### Stock and refunds
 
 - Stock may go below zero: a sale is never refused because recorded stock is
   short (the checkout still warns). Matches what the code comments intended.
@@ -47,7 +98,7 @@ unit tests (175) and `next build` all pass.
   two devices can't both apply it). Refund caps now count every sale line for a
   product, not just the first.
 
-## Security
+### Security
 
 - Database rules: owner / cashier roles; cashiers can't delete sales or
   products or manage employees; no single write can wipe a whole collection;
@@ -67,7 +118,7 @@ unit tests (175) and `next build` all pass.
   @hookform/resolvers 7, Vitest 4.1.12, plus `overrides` for patched
   transitive packages. `npm audit`: 0 vulnerabilities.
 
-## Performance
+### Performance
 
 - Sales history is no longer saved to localStorage (it would fill the ~5 MB
   quota the offline queue shares). Only products, employees and the role are.
@@ -76,7 +127,7 @@ unit tests (175) and `next build` all pass.
 - Products stay live via a Realtime Database listener, so a register open all
   day sees products and prices added or changed elsewhere.
 
-## UI / accessibility
+### UI / accessibility
 
 - Pinch-zoom re-enabled (removed `maximum-scale=1`).
 - POS search is a proper combobox: ↑/↓ to move, Enter to add the highlighted
@@ -88,7 +139,7 @@ unit tests (175) and `next build` all pass.
   buttons off-screen; close button uses `focus-visible`.
 - `transition-all` removed from tabs.
 
-## Housekeeping
+### Housekeeping
 
 - README updated (Next 16 / React 19, roles, offline behavior, security).
 - `firebase.json` no longer points at a `functions/` folder that doesn't exist.

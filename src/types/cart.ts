@@ -12,7 +12,6 @@ export interface CartItem {
     unitLabel?: string;
     /** Price per unit of `mode` (per piece, per weightUnit, or per package). */
     price: number;
-    purchasePrice: number;
     /** Piece count, weight amount, or package count, depending on `mode`. */
     quantity: number;
     /** Package lines only: pieces per package at the time it was added, so

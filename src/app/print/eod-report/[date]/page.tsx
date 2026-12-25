@@ -3,27 +3,26 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useParams} from 'next/navigation';
 import {RequireAuth} from '@/components/auth/require-auth';
-import {useSales} from '@/hooks/use-sales';
+import {useSalesOnDay} from '@/hooks/use-sales';
 import {useCurrency} from '@/hooks/use-currency';
 import {formatCurrency} from '@/lib/utils/currency';
-import {formatDateTime} from '@/lib/utils/dates';
+import {formatDateTime, parseDateKey, startOfDay} from '@/lib/utils/dates';
 import {buildEndOfDayReport} from '@/lib/utils/reports';
 import {getSaleNetTotal} from "@/lib/utils/refund";
 
 export default function EndOfDayReportPrintPage() {
     const {date} = useParams<{ date: string }>();
-    const {data: sales, isLoading} = useSales();
+    const day = useMemo(() => parseDateKey(date) ?? startOfDay(new Date()), [date]);
+    const {data: sales, isLoading, isError} = useSalesOnDay(day);
     const {currency} = useCurrency();
     const autoPrintedRef = useRef(false);
 
-    const report = useMemo(() => {
-        const [y, m, d] = date.split('-').map(Number);
-        return buildEndOfDayReport(sales ?? [], new Date(y ?? 2000, (m ?? 1) - 1, d ?? 1));
-    }, [sales, date]);
+    const report = useMemo(() => buildEndOfDayReport(sales ?? [], day), [sales, day]);
 
 
     useEffect(() => {
-        if (isLoading || autoPrintedRef.current) return;
+        // Never print an empty report because the sales failed to load.
+        if (isLoading || isError || autoPrintedRef.current) return;
 
         autoPrintedRef.current = true;
 
@@ -32,13 +31,14 @@ export default function EndOfDayReportPrintPage() {
         }, 300);
 
         return () => window.clearTimeout(t);
-    }, [isLoading]);
+    }, [isLoading, isError]);
 
     return (
         <RequireAuth>
             <div className="mx-auto max-w-md bg-white p-4 text-black print:max-w-none print:p-0">
                 {isLoading && <p className="text-center text-sm">Loading report…</p>}
-                {!isLoading && (
+                {isError && <p className="text-center text-sm">Could not load the sales. Check the connection and reload.</p>}
+                {!isLoading && !isError && (
                     <div className="font-mono text-xs leading-relaxed">
                         <p className="text-center text-sm font-bold">Store Console</p>
                         <p className="text-center">End of day report — {report.date}</p>

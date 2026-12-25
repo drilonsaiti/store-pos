@@ -13,7 +13,10 @@ export interface Product {
     barCode: string;
     /** Price per piece, or price per weightUnit when saleUnit is 'weight'. */
     price: number;
-    purchasePrice: number;
+    /** What the store pays. Owner-only, so it lives in `productCosts/`, not on
+     * the product. Only set here on products saved by older versions of the app
+     * that haven't been moved yet (Settings -> "Protect cost prices and PINs"). */
+    purchasePrice?: number;
     /** Stock count (pieces) or stock amount (in weightUnit) depending on saleUnit. */
     quantity: number;
     saleUnit: SaleUnit;
@@ -26,6 +29,13 @@ export interface Product {
 }
 
 export type ProductInput = Omit<Product, 'id' | 'createdAt' | 'updatedAt'>;
+
+/** An edit to an existing product: only the fields that changed. Stock is a
+ * difference, never an absolute number, so an edit can't undo sales made while
+ * the form was open. */
+export type ProductUpdate = Partial<Omit<ProductInput, 'quantity'>> & {
+    quantityDelta?: number;
+};
 
 export type StockStatus = 'in-stock' | 'low-stock' | 'out-of-stock';
 

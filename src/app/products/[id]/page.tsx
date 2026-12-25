@@ -11,6 +11,7 @@ import {StockBadge} from '@/components/products/stock-badge';
 import {ConfirmDialog} from '@/components/ui/confirm-dialog';
 import {useDeleteProduct, useProduct} from '@/hooks/use-products';
 import {useCanManage} from '@/hooks/use-staff-role';
+import {useProductCosts} from '@/hooks/use-product-costs';
 import {useFormatCurrency} from '@/hooks/use-currency';
 import {formatDateTime} from '@/lib/utils/dates';
 import {useState} from 'react';
@@ -21,6 +22,8 @@ export default function ProductDetailPage() {
     const {data: product, isLoading} = useProduct(id);
     const deleteProduct = useDeleteProduct();
     const canManage = useCanManage();
+    const {canSeeCosts, costOf} = useProductCosts();
+    const cost = product ? costOf(product) : undefined;
     const fmt = useFormatCurrency();
     const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -44,10 +47,12 @@ export default function ProductDetailPage() {
                                     <dt className="text-muted-foreground">Selling price</dt>
                                     <dd className="tabular font-medium">{fmt(product.price)}</dd>
                                 </div>
-                                <div>
-                                    <dt className="text-muted-foreground">Purchase price</dt>
-                                    <dd className="tabular font-medium">{fmt(product.purchasePrice)}</dd>
-                                </div>
+                                {canSeeCosts && (
+                                    <div>
+                                        <dt className="text-muted-foreground">Purchase price</dt>
+                                        <dd className="tabular font-medium">{cost === undefined ? '—' : fmt(cost)}</dd>
+                                    </div>
+                                )}
                                 <div>
                                     <dt className="text-muted-foreground">Quantity in stock</dt>
                                     <dd className="tabular font-medium">{product.quantity}</dd>

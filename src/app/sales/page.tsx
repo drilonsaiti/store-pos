@@ -9,31 +9,48 @@ import {Skeleton} from '@/components/ui/skeleton';
 import {Input} from '@/components/ui/input';
 import {Button} from '@/components/ui/button';
 import {ConfirmDialog} from '@/components/ui/confirm-dialog';
-import {useDeleteSale, useSales} from '@/hooks/use-sales';
+import {useDeleteSale, useRecentSales, useSale, useSales} from '@/hooks/use-sales';
 import {useCanManage} from '@/hooks/use-staff-role';
 import {useDebouncedValue} from '@/hooks/use-debounced-value';
 import {useInfiniteList} from '@/hooks/use-infinite-list';
-import {isToday} from '@/lib/utils/dates';
 import {downloadCsv, salesToCsv} from '@/lib/utils/csv';
 import type {Sale} from '@/types/sale';
 
-type DateFilter = 'all' | 'today';
+type Period = 'today' | '7-days' | '30-days' | 'all';
+
+const PERIODS: {value: Period; label: string; days?: number}[] = [
+    {value: 'today', label: 'Today', days: 1},
+    {value: '7-days', label: '7 days', days: 7},
+    {value: '30-days', label: '30 days', days: 30},
+    // Downloads the whole history, so only on request.
+    {value: 'all', label: 'All time'},
+];
+
+/** Looks like a complete sale ID, so it can be fetched directly. */
+const SALE_ID_PATTERN = /^[\w-]{15,}$/;
 
 export default function SalesPage() {
-    const {data: sales, isLoading, isError} = useSales();
+    const [period, setPeriod] = useState<Period>('7-days');
+    const days = PERIODS.find((p) => p.value === period)?.days;
+    const recent = useRecentSales(days ?? 1, {enabled: days !== undefined});
+    const all = useSales({enabled: days === undefined});
+    const {data: sales, isLoading, isError} = days === undefined ? all : recent;
+
     const deleteSale = useDeleteSale();
     const canManage = useCanManage();
     const [queryInput, setQueryInput] = useState('');
-    const query = useDebouncedValue(queryInput, 200);
-    const [dateFilter, setDateFilter] = useState<DateFilter>('all');
+    const query = useDebouncedValue(queryInput, 200).trim();
     const [pendingDelete, setPendingDelete] = useState<Sale | null>(null);
 
-    const filtered = useMemo(() => {
-        if (!sales) return [];
-        return sales
-            .filter((s) => (dateFilter === 'today' ? isToday(s.date) : true))
-            .filter((s) => (query ? s.id.toLowerCase().includes(query.toLowerCase()) : true));
-    }, [sales, query, dateFilter]);
+    const matches = useMemo(
+        () => (sales ?? []).filter((s) => s.id.toLowerCase().includes(query.toLowerCase())),
+        [sales, query]
+    );
+    // A complete ID outside the chosen period is looked up on its own instead of
+    // downloading everything to search through it.
+    const lookupId = !isLoading && matches.length === 0 && SALE_ID_PATTERN.test(query) ? query : undefined;
+    const {data: found} = useSale(lookupId);
+    const filtered = useMemo(() => (lookupId && found ? [found] : matches), [lookupId, found, matches]);
 
     const {visible, hasMore, loadMore, sentinelRef} = useInfiniteList(filtered, 20);
 
@@ -49,18 +66,17 @@ export default function SalesPage() {
                             className="sm:max-w-xs"
                         />
                         <div className="flex gap-2">
-                            <button
-                                onClick={() => setDateFilter('all')}
-                                className={`h-9 rounded-md px-3 text-sm font-medium ${dateFilter === 'all' ? 'bg-secondary' : 'text-muted-foreground'}`}
-                            >
-                                All time
-                            </button>
-                            <button
-                                onClick={() => setDateFilter('today')}
-                                className={`h-9 rounded-md px-3 text-sm font-medium ${dateFilter === 'today' ? 'bg-secondary' : 'text-muted-foreground'}`}
-                            >
-                                Today
-                            </button>
+                            {PERIODS.map(({value, label}) => (
+                                <button
+                                    key={value}
+                                    type="button"
+                                    aria-pressed={period === value}
+                                    onClick={() => setPeriod(value)}
+                                    className={`h-9 whitespace-nowrap rounded-md px-3 text-sm font-medium ${period === value ? 'bg-secondary' : 'text-muted-foreground'}`}
+                                >
+                                    {label}
+                                </button>
+                            ))}
                         </div>
                     </div>
                     <Button
@@ -84,12 +100,20 @@ export default function SalesPage() {
                 {isError && <EmptyState icon={Receipt} title="Could not load sales"
                                         description="Check your connection and try again."/>}
 
-                {!isLoading && !isError && sales?.length === 0 && (
-                    <EmptyState icon={Receipt} title="No sales yet" description="Completed sales will appear here."/>
-                )}
-
-                {!isLoading && !isError && (sales?.length ?? 0) > 0 && filtered.length === 0 && (
-                    <EmptyState icon={Receipt} title="No matches" description="Try a different search or filter."/>
+                {!isLoading && !isError && filtered.length === 0 && (
+                    query ? (
+                        <EmptyState
+                            icon={Receipt}
+                            title="No matches"
+                            description="Choose a longer period, or paste the complete sale ID to find it in all sales."
+                        />
+                    ) : (
+                        <EmptyState
+                            icon={Receipt}
+                            title={period === 'all' ? 'No sales yet' : 'No sales in this period'}
+                            description="Completed sales will appear here."
+                        />
+                    )
                 )}
 
                 {visible.length > 0 && (

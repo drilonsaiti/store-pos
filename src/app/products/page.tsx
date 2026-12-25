@@ -17,12 +17,12 @@ import {Tabs, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from '@/components/ui/dropdown-menu';
 import {useDeleteProduct, useProducts} from '@/hooks/use-products';
 import {useCanManage} from '@/hooks/use-staff-role';
+import {useProductCosts} from '@/hooks/use-product-costs';
 import {useLowStockThreshold} from '@/hooks/use-low-stock-threshold';
 import {useDebouncedValue} from '@/hooks/use-debounced-value';
 import {useInfiniteList} from '@/hooks/use-infinite-list';
 import {getStockStatus, type Product, type StockStatus} from '@/types/product';
-import {normalizeBarcode} from '@/lib/utils/barcode';
-import {matchesSearchQuery} from '@/lib/utils/search';
+import {searchProducts} from '@/lib/utils/search';
 import {downloadCsv, productsToCsv} from '@/lib/utils/csv';
 
 type Filter = 'all' | StockStatus;
@@ -37,6 +37,8 @@ export default function ProductsPage() {
     const {data: products, isLoading, isError} = useProducts();
     const deleteProduct = useDeleteProduct();
     const canManage = useCanManage();
+    const {canSeeCosts, costOf} = useProductCosts();
+    const visibleCostOf = canSeeCosts ? costOf : undefined;
     const {threshold} = useLowStockThreshold();
     const [queryInput, setQueryInput] = useState('');
     const query = useDebouncedValue(queryInput, 200);
@@ -47,14 +49,9 @@ export default function ProductsPage() {
 
     const filtered = useMemo(() => {
         if (!products) return [];
-        const barcodeQuery = normalizeBarcode(query).toLowerCase();
-        return products
-            .filter((p) => (filter === 'all' ? true : getStockStatus(p.quantity, threshold) === filter))
-            .filter((p) =>
-                query.trim() === ''
-                    ? true
-                    : matchesSearchQuery(p.name, query) || normalizeBarcode(p.barCode).toLowerCase().includes(barcodeQuery)
-            );
+        const inFilter =
+            filter === 'all' ? products : products.filter((p) => getStockStatus(p.quantity, threshold) === filter);
+        return searchProducts(inFilter, query);
     }, [products, query, filter, threshold]);
 
     const {visible, hasMore, loadMore, sentinelRef} = useInfiniteList(filtered, 20);
@@ -91,7 +88,7 @@ export default function ProductsPage() {
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
                                 <DropdownMenuItem
-                                    onClick={() => downloadCsv('products.csv', productsToCsv(filtered))}
+                                    onClick={() => downloadCsv('products.csv', productsToCsv(filtered, visibleCostOf))}
                                     disabled={filtered.length === 0}
                                 >
                                     Export {filtered.length === products?.length ? 'all' : 'filtered'} as CSV
@@ -157,8 +154,10 @@ export default function ProductsPage() {
 
                 {visible.length > 0 && (
                     <>
-                        <ProductTable products={visible} onDelete={canManage ? setPendingDelete : undefined}/>
-                        <ProductCardList products={visible} onDelete={canManage ? setPendingDelete : undefined}/>
+                        <ProductTable products={visible} costOf={visibleCostOf}
+                                      onDelete={canManage ? setPendingDelete : undefined}/>
+                        <ProductCardList products={visible} costOf={visibleCostOf}
+                                         onDelete={canManage ? setPendingDelete : undefined}/>
 
                         <div ref={sentinelRef} className="h-1"/>
                         {hasMore && (

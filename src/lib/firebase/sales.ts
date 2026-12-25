@@ -8,8 +8,6 @@ import {
     query,
     ref,
     remove,
-    runTransaction,
-    set,
     startAt,
     update,
 } from 'firebase/database';
@@ -109,6 +107,21 @@ function rethrowSaleError(error: unknown): never {
     throw new FirebaseUnavailableError(error);
 }
 
+const PERMISSION_DENIED = 'PERMISSION_DENIED';
+
+function isRejection(error: unknown): boolean {
+    return (error as { code?: string })?.code === PERMISSION_DENIED;
+}
+
+/** Cost prices are owner-only. Carts and offline sales saved by an older
+ * version may still carry them, so drop them before the sale is written. */
+function withoutCosts(sale: SaleInput): SaleInput {
+    return {
+        ...sale,
+        products: sale.products.map(({purchasePrice: _cost, ...line}) => line),
+    };
+}
+
 export function createSale(
     sale: SaleInput,
     stockDeltas: StockDelta[] = [],
@@ -126,29 +139,42 @@ export function createSale(
         return Promise.reject(new FirebaseUnavailableError(error));
     }
 
+    const record = withoutCosts(sale);
+    const readSaved = async (): Promise<Sale | null> => {
+        const existing = await get(child(ref(getDb(), PATH), saleId));
+        return existing.exists() ? normalizeSale(saleId, existing.val() as RawSale) : null;
+    };
+    const send = (deltas: StockDelta[]) =>
+        update(ref(getDb()), {[`${PATH}/${saleId}`]: record, ...stockUpdates(deltas)});
+
     // Deferred by a microtask so the entry is registered in inFlightSales
     // before the body (and its finally-cleanup) can run.
     const write = Promise.resolve().then(async (): Promise<Sale> => {
         try {
             if (options.skipIfExists) {
-                const existing = await get(child(ref(getDb(), PATH), saleId));
-                if (existing.exists()) {
-                    return normalizeSale(saleId, existing.val() as RawSale);
-                }
+                const saved = await readSaved();
+                if (saved) return saved;
             }
 
-            const updates: Record<string, unknown> = {
-                [`${PATH}/${saleId}`]: sale,
-            };
+            try {
+                await send(stockDeltas);
+            } catch (error) {
+                if (!isRejection(error)) throw error;
 
-            for (const {productId, delta} of stockDeltas) {
-                if (delta === 0) continue;
-                updates[`products/${productId}/quantity`] = increment(delta);
+                // Sales can only be created, never overwritten. So a refusal can
+                // simply mean this sale already got through (another tab, or an
+                // earlier attempt), with its stock change counted once.
+                const saved = await readSaved().catch(() => null);
+                if (saved) return saved;
+
+                // Or a product in the sale was deleted meanwhile, which leaves no
+                // stock to change. The money was still taken, so keep the sale.
+                const applicable = await existingProductDeltas(stockDeltas).catch(() => stockDeltas);
+                if (applicable.length === stockDeltas.filter((d) => d.delta !== 0).length) throw error;
+                await send(applicable);
             }
 
-            await update(ref(getDb()), updates);
-
-            return {id: saleId, ...sale};
+            return {id: saleId, ...record};
         } catch (error) {
             rethrowSaleError(error);
         } finally {
@@ -196,26 +222,9 @@ export class RefundExceedsAvailableError extends Error {
     }
 }
 
-/**
- * Writes the refund record inside a transaction on the sale node itself, so
- * the "how much is left to refund" check is re-validated against the
- * server's live data (and retried by the SDK on conflict) instead of the
- * client's possibly-stale snapshot — closing the race where two concurrent
- * refunds could both pass a client-side cap check and jointly over-refund
- * a sale. Stock is restocked in a separate update only after the refund
- * transaction actually commits.
- */
-export class RefundStockNotAppliedError extends Error {
-    constructor(public saleId: string, public refundId: string, cause?: unknown) {
-        super('The refund was recorded, but the stock could not be put back. Open the sale and use "Restock now" to retry.');
-        this.name = 'RefundStockNotAppliedError';
-        this.cause = cause;
-    }
-}
-
 /** Drops deltas for products that no longer exist: writing quantity alone to
  * a deleted product would create a broken product node, which the rules
- * reject — and that would fail the whole stock update. */
+ * reject — and that would fail the whole write. */
 async function existingProductDeltas(stockDeltas: StockDelta[]): Promise<StockDelta[]> {
     const nonZero = stockDeltas.filter((d) => d.delta !== 0);
     const exists = await Promise.all(
@@ -233,127 +242,96 @@ function stockUpdates(stockDeltas: StockDelta[]): Record<string, unknown> {
     return updates;
 }
 
+function assertRefundable(current: RawSale, refund: Omit<Refund, 'id'>): void {
+    for (const line of refund.lines) {
+        const sold = (current.products ?? [])
+            .filter((p) => p.idProduct === line.idProduct && (p.mode ?? 'piece') === (line.mode ?? 'piece'))
+            .reduce((sum, p) => sum + p.quantity, 0);
+        const alreadyRefunded = refundedQuantityFromRaw(current, line.idProduct, line.mode);
+        if (alreadyRefunded + line.quantity > sold + QUANTITY_EPSILON) {
+            throw new RefundExceedsAvailableError();
+        }
+    }
+}
+
+/** How often to start over when another refund on the same sale got in first. */
+const REFUND_ATTEMPTS = 4;
+
 /**
- * Writes the refund record inside a transaction on the sale node itself, so
- * the "how much is left to refund" check is re-validated against the
- * server's live data (and retried by the SDK on conflict) instead of the
- * client's possibly-stale snapshot — closing the race where two concurrent
- * refunds could both pass a client-side cap check and jointly over-refund
- * a sale.
+ * Records a refund and puts its stock back in one atomic write, so there is
+ * never a refund without its restock or a restock counted twice.
  *
- * A transaction can only cover one location, so stock is put back in a second
- * write. The refund is saved with `stockApplied: false` and its stock deltas,
- * and the second write flips that flag in the same atomic update as the stock
- * change — if it fails, the sale shows the refund as "not restocked" and
- * applyRefundStock() can finish the job, instead of the stock silently never
- * coming back.
+ * Two devices refunding the same sale can't both win: the refund names the one
+ * before it (`prevRefundId`), and the database rules refuse it if that is no
+ * longer the latest. The loser re-reads the sale, checks again what is left to
+ * refund, and tries again. The rules also cap the running `refundedTotal` at
+ * what the customer paid, whatever the client sends.
  */
 export async function refundSale(
     saleId: string,
     refund: Omit<Refund, 'id'>,
     stockDeltas: StockDelta[] = []
 ): Promise<Refund> {
-    const deltas = stockDeltas.filter((d) => d.delta !== 0);
-    const record: Omit<Refund, 'id'> =
-        deltas.length > 0 ? {...refund, stockDeltas: deltas, stockApplied: false} : refund;
-    let id: string;
-
     try {
         const saleRef = ref(getDb(), `${PATH}/${saleId}`);
-        const newRefundRef = push(ref(getDb(), `${PATH}/${saleId}/refunds`));
-        id = newRefundRef.key as string;
+        const id = push(child(saleRef, 'refunds')).key as string;
 
-        const result = await runTransaction(saleRef, (current: RawSale | null) => {
-            if (current === null) {
-                // Firebase transactions must tolerate being invoked with
-                // null even when real data exists server-side — the first
-                // call may just be an uncached local guess. Proposing "no
-                // change" here is always safe: if real data exists, the
-                // server rejects this proposal and the SDK automatically
-                // retries us with the real value; if the sale truly doesn't
-                // exist, this is a harmless null-over-null no-op, detected
-                // afterwards via result.snapshot.exists().
-                return current;
-            }
+        for (let attempt = 1; ; attempt++) {
+            const snapshot = await get(saleRef);
+            if (!snapshot.exists()) throw new SaleNotFoundError(saleId);
 
-            for (const line of refund.lines) {
-                const soldQuantity = (current.products ?? [])
-                    .filter((p) => p.idProduct === line.idProduct && (p.mode ?? 'piece') === (line.mode ?? 'piece'))
-                    .reduce((sum, p) => sum + p.quantity, 0);
-                const alreadyRefunded = refundedQuantityFromRaw(current, line.idProduct, line.mode);
+            const current = snapshot.val() as RawSale;
+            assertRefundable(current, refund);
 
-                if (alreadyRefunded + line.quantity > soldQuantity + QUANTITY_EPSILON) {
-                    return; // exceeds what's left — abort the whole transaction
-                }
-            }
-
-            return {
-                ...current,
-                refunds: {
-                    ...(current.refunds ?? {}),
-                    [id]: record,
-                },
+            const refundedSoFar =
+                current.refundedTotal ??
+                Object.values(current.refunds ?? {}).reduce((sum, r) => sum + r.amount, 0);
+            const record: Omit<Refund, 'id'> = {
+                ...refund,
+                ...(current.lastRefundId ? {prevRefundId: current.lastRefundId} : {}),
             };
-        });
 
-        if (!result.committed) {
-            throw new RefundExceedsAvailableError();
-        }
+            try {
+                await update(ref(getDb()), {
+                    [`${PATH}/${saleId}/refunds/${id}`]: record,
+                    [`${PATH}/${saleId}/refundedTotal`]: refundedSoFar + refund.amount,
+                    [`${PATH}/${saleId}/lastRefundId`]: id,
+                    ...stockUpdates(await existingProductDeltas(stockDeltas)),
+                });
+                return {id, ...record};
+            } catch (error) {
+                if (!isRejection(error) || attempt >= REFUND_ATTEMPTS) throw error;
 
-        if (!result.snapshot.exists()) {
-            throw new SaleNotFoundError(saleId);
+                const latest = (await get(saleRef)).val() as RawSale | null;
+                if (latest?.refunds?.[id]) return {id, ...record};
+                // Refused, and nobody else refunded meanwhile: trying again
+                // would fail the same way.
+                if (latest && latest.lastRefundId === current.lastRefundId) throw error;
+            }
         }
     } catch (error) {
-        if (error instanceof RefundExceedsAvailableError || error instanceof SaleNotFoundError) {
-            throw error;
-        }
-        if ((error as { code?: string })?.code) {
-            throw error;
-        }
+        if (error instanceof RefundExceedsAvailableError || error instanceof SaleNotFoundError) throw error;
+        if ((error as { code?: string })?.code) throw error;
         throw new FirebaseUnavailableError(error);
     }
-
-    if (deltas.length > 0) {
-        try {
-            const applicable = await existingProductDeltas(deltas);
-            await update(ref(getDb()), {
-                ...stockUpdates(applicable),
-                [`${PATH}/${saleId}/refunds/${id}/stockApplied`]: true,
-            });
-        } catch (error) {
-            throw new RefundStockNotAppliedError(saleId, id, error);
-        }
-    }
-
-    return {id, ...record, ...(deltas.length > 0 ? {stockApplied: true} : {})};
 }
 
-/** Finishes a refund whose stock was never put back (see refundSale). Claims
- * the refund first with a transaction, so two devices retrying at once can't
- * both restock it. */
+/** Finishes a refund saved by an earlier version whose stock was never put
+ * back. The stock change and the `stockApplied` flag are one atomic write, and
+ * the rules only let the flag go from false to true — so two devices pressing
+ * the button at once can't both restock it. */
 export async function applyRefundStock(saleId: string, refundId: string): Promise<void> {
     const refundPath = `${PATH}/${saleId}/refunds/${refundId}`;
     try {
-        const claim = await runTransaction(ref(getDb(), `${refundPath}/stockApplied`), (current) => {
-            if (current === false) return true;
-            // null may just be the SDK's uncached first guess — propose "no
-            // change" so the server answers with the real value.
-            if (current === null) return null;
-            return; // already applied — abort
-        });
-        if (!claim.committed || claim.snapshot.val() !== true) return;
-
+        const deltas = ((await get(ref(getDb(), `${refundPath}/stockDeltas`))).val() as StockDelta[] | null) ?? [];
         try {
-            const snapshot = await get(ref(getDb(), `${refundPath}/stockDeltas`));
-            const deltas = (snapshot.val() as StockDelta[] | null) ?? [];
-            const applicable = await existingProductDeltas(deltas);
-            if (applicable.length > 0) {
-                await update(ref(getDb()), stockUpdates(applicable));
-            }
+            await update(ref(getDb()), {
+                ...stockUpdates(await existingProductDeltas(deltas)),
+                [`${refundPath}/stockApplied`]: true,
+            });
         } catch (error) {
-            // Release the claim so it can be retried.
-            await set(ref(getDb(), `${refundPath}/stockApplied`), false).catch(() => {});
-            throw error;
+            const applied = isRejection(error) && (await get(ref(getDb(), `${refundPath}/stockApplied`))).val() === true;
+            if (!applied) throw error;
         }
     } catch (error) {
         if ((error as { code?: string })?.code) throw error;

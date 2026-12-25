@@ -12,10 +12,16 @@ interface Props {
     products: Product[];
     /** Omit to hide the delete action (e.g. for staff who can't delete). */
     onDelete?: ((product: Product) => void) | undefined;
+    /** Cost price per product. Omit to hide the column (cashiers). */
+    costOf?: ((product: Product) => number | undefined) | undefined;
 }
 
-export function ProductTable({products, onDelete}: Props) {
+export function ProductTable({products, onDelete, costOf}: Props) {
     const fmt = useFormatCurrency();
+    const costLabel = (product: Product) => {
+        const cost = costOf?.(product);
+        return cost === undefined ? '—' : fmt(cost);
+    };
 
     return (
         <div className="hidden rounded-lg border md:block">
@@ -25,7 +31,7 @@ export function ProductTable({products, onDelete}: Props) {
                         <TableHead>Product</TableHead>
                         <TableHead>Barcode</TableHead>
                         <TableHead className="text-right">Selling price</TableHead>
-                        <TableHead className="text-right">Purchase price</TableHead>
+                        {costOf && <TableHead className="text-right">Purchase price</TableHead>}
                         <TableHead className="text-right">Stock</TableHead>
                         <TableHead>Status</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
@@ -41,8 +47,11 @@ export function ProductTable({products, onDelete}: Props) {
                             </TableCell>
                             <TableCell className="tabular text-muted-foreground">{product.barCode}</TableCell>
                             <TableCell className="tabular text-right">{fmt(product.price)}</TableCell>
-                            <TableCell
-                                className="tabular text-right text-muted-foreground">{fmt(product.purchasePrice)}</TableCell>
+                            {costOf && (
+                                <TableCell className="tabular text-right text-muted-foreground">
+                                    {costLabel(product)}
+                                </TableCell>
+                            )}
                             <TableCell className="tabular text-right">{product.quantity}</TableCell>
                             <TableCell>
                                 <StockBadge quantity={product.quantity}/>

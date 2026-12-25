@@ -13,6 +13,7 @@ import {
 import {Button} from '@/components/ui/button';
 import {parseProductsCsv, type ParseProductsCsvResult} from '@/lib/utils/csv';
 import {useBulkCreateProducts, useProducts} from "@/hooks/use-products";
+import {useProductCosts} from '@/hooks/use-product-costs';
 
 interface Props {
     open: boolean;
@@ -25,6 +26,7 @@ export function ImportProductsDialog({open, onOpenChange}: Props) {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const bulkCreate = useBulkCreateProducts();
     const {data: existingProducts} = useProducts();
+    const {canSeeCosts} = useProductCosts();
 
     const reset = () => {
         setFileName(null);
@@ -36,7 +38,7 @@ export function ImportProductsDialog({open, onOpenChange}: Props) {
         setFileName(file.name);
         const text = await file.text();
         const existingBarcodes = new Set((existingProducts ?? []).map((p) => p.barCode));
-        setResult(parseProductsCsv(text, existingBarcodes));
+        setResult(parseProductsCsv(text, existingBarcodes, {withCost: canSeeCosts}));
     };
     const handleImport = async () => {
         if (!result || result.rows.length === 0) return;
@@ -57,7 +59,7 @@ export function ImportProductsDialog({open, onOpenChange}: Props) {
                 <DialogHeader>
                     <DialogTitle>Import products</DialogTitle>
                     <DialogDescription>
-                        CSV with columns: <code className="tabular">name, barCode, price, purchasePrice, quantity</code>
+                        CSV with columns: <code className="tabular">name, barCode, price,{canSeeCosts && ' purchasePrice,'} quantity</code>
                     </DialogDescription>
                 </DialogHeader>
 

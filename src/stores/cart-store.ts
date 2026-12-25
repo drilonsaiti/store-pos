@@ -119,7 +119,6 @@ export const useCartStore = create<CartState>()(persist((set, get) => ({
                 barcode: product.barCode,
                 mode,
                 price: unitPrice,
-                purchasePrice: product.purchasePrice,
                 quantity: roundQuantity(quantity, mode),
                 ...(unitLabel ? {unitLabel} : {}),
                 ...(mode === 'package' && product.packageOption
