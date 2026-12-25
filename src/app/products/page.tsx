@@ -16,6 +16,7 @@ import {Button} from '@/components/ui/button';
 import {Tabs, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from '@/components/ui/dropdown-menu';
 import {useDeleteProduct, useProducts} from '@/hooks/use-products';
+import {useCanManage} from '@/hooks/use-staff-role';
 import {useLowStockThreshold} from '@/hooks/use-low-stock-threshold';
 import {useDebouncedValue} from '@/hooks/use-debounced-value';
 import {useInfiniteList} from '@/hooks/use-infinite-list';
@@ -35,6 +36,7 @@ const BarcodeScanner = dynamic(
 export default function ProductsPage() {
     const {data: products, isLoading, isError} = useProducts();
     const deleteProduct = useDeleteProduct();
+    const canManage = useCanManage();
     const {threshold} = useLowStockThreshold();
     const [queryInput, setQueryInput] = useState('');
     const query = useDebouncedValue(queryInput, 200);
@@ -155,8 +157,8 @@ export default function ProductsPage() {
 
                 {visible.length > 0 && (
                     <>
-                        <ProductTable products={visible} onDelete={setPendingDelete}/>
-                        <ProductCardList products={visible} onDelete={setPendingDelete}/>
+                        <ProductTable products={visible} onDelete={canManage ? setPendingDelete : undefined}/>
+                        <ProductCardList products={visible} onDelete={canManage ? setPendingDelete : undefined}/>
 
                         <div ref={sentinelRef} className="h-1"/>
                         {hasMore && (

@@ -1,6 +1,7 @@
 import {afterAll, beforeEach, describe, expect, it} from 'vitest';
 import {
     anonDb,
+    cashierDb,
     assertFails,
     assertSucceeds,
     clearData,
@@ -117,10 +118,10 @@ describe('products/$id — field validation', () => {
         );
     });
 
-    it('rejects a negative quantity', async () => {
+    it('allows a negative quantity (stock can be oversold through a count lag)', async () => {
         const db = await staffDb();
 
-        await assertFails(
+        await assertSucceeds(
             db.ref('products/p1').set(
                 validProduct({
                     quantity: -1,
@@ -178,7 +179,7 @@ describe('products/$id — field validation', () => {
         );
     });
 
-    it('rejects a negative quantity when the resulting value would be below zero', async () => {
+    it('allows a decrement that takes stock below zero', async () => {
         const db = await staffDb();
 
         await seed(async (adminDb) => {
@@ -189,7 +190,7 @@ describe('products/$id — field validation', () => {
             );
         });
 
-        await assertFails(
+        await assertSucceeds(
             db.ref('products/p1/quantity').set(-3),
         );
     });
@@ -387,5 +388,80 @@ describe('employees/$id — field validation', () => {
                 pin: null,
             }),
         );
+    });
+});
+
+describe('roles — owner vs cashier', () => {
+    const product = {
+        name: 'Widget',
+        barCode: '123456',
+        price: 10,
+        purchasePrice: 5,
+        quantity: 10,
+        saleUnit: 'piece',
+    };
+
+    it('lets a staff member read their own staff entry, and only their own', async () => {
+        const db = await cashierDb('cashier-1');
+        await staffDb('owner-1');
+
+        await assertSucceeds(db.ref('staff/cashier-1').once('value'));
+        await assertFails(db.ref('staff/owner-1').once('value'));
+    });
+
+    it('lets a signed-in user who is not staff read their (missing) entry', async () => {
+        const db = await nonStaffDb('newcomer');
+        await assertSucceeds(db.ref('staff/newcomer').once('value'));
+    });
+
+    it('lets a cashier create and edit products and sales', async () => {
+        const db = await cashierDb();
+
+        await assertSucceeds(db.ref('products/p1').set(product));
+        await assertSucceeds(db.ref('products/p1/price').set(12));
+        await assertSucceeds(db.ref('sale/s1').set({date: new Date().toISOString(), totalPrice: 10, totalQuantity: 1}));
+    });
+
+    it('does not let a cashier delete a product or a sale', async () => {
+        const db = await cashierDb();
+        await seed(async (adminDb) => {
+            await adminDb.ref('products/p1').set(product);
+            await adminDb.ref('sale/s1').set({date: new Date().toISOString(), totalPrice: 10, totalQuantity: 1});
+        });
+
+        await assertFails(db.ref('products/p1').remove());
+        await assertFails(db.ref('sale/s1').remove());
+    });
+
+    it('does not let anyone wipe a whole collection in one write', async () => {
+        const db = await staffDb();
+        await seed(async (adminDb) => {
+            await adminDb.ref('products/p1').set(product);
+        });
+
+        await assertFails(db.ref('products').remove());
+        await assertFails(db.ref('sale').remove());
+    });
+
+    it('lets an owner (legacy `true` entry) delete a product and a sale', async () => {
+        const db = await staffDb();
+        await seed(async (adminDb) => {
+            await adminDb.ref('products/p1').set(product);
+            await adminDb.ref('sale/s1').set({date: new Date().toISOString(), totalPrice: 10, totalQuantity: 1});
+        });
+
+        await assertSucceeds(db.ref('products/p1').remove());
+        await assertSucceeds(db.ref('sale/s1').remove());
+    });
+
+    it('does not let a cashier change employees', async () => {
+        const db = await cashierDb();
+        await assertFails(db.ref('employees/e1').set({name: 'Ana', active: true}));
+    });
+
+    it('accepts a hashed PIN and rejects a malformed one', async () => {
+        const db = await staffDb();
+        await assertSucceeds(db.ref('employees/e1').set({name: 'Ana', active: true, pinHash: 'a'.repeat(64)}));
+        await assertFails(db.ref('employees/e2').set({name: 'Ben', active: true, pinHash: 'not-a-hash'}));
     });
 });

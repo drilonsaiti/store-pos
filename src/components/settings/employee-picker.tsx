@@ -6,6 +6,7 @@ import {Check, UsersRound} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from '@/components/ui/dropdown-menu';
 import {EmployeePinDialog} from './employee-pin-dialog';
+import {employeeHasPin, verifyEmployeePin} from '@/lib/utils/pin';
 import {useEmployees} from '@/hooks/use-employees';
 import {useCurrentEmployee} from '@/hooks/use-current-employee';
 import type {Employee} from '@/types/employee';
@@ -17,7 +18,7 @@ export function EmployeePicker() {
     const [pinTarget, setPinTarget] = useState<Employee | null>(null);
 
     const selectEmployee = (e: Employee) => {
-        if (e.pin) {
+        if (employeeHasPin(e)) {
             setPinTarget(e);
         } else {
             setEmployee({id: e.id, name: e.name});
@@ -40,7 +41,7 @@ export function EmployeePicker() {
                     {active.map((e) => (
                         <DropdownMenuItem key={e.id} onClick={() => selectEmployee(e)}>
                             <span className="flex-1">{e.name}</span>
-                            {e.pin && employee?.id !== e.id &&
+                            {employeeHasPin(e) && employee?.id !== e.id &&
                                 <span className="text-xs text-muted-foreground">PIN</span>}
                             {employee?.id === e.id && <Check className="h-4 w-4"/>}
                         </DropdownMenuItem>
@@ -59,9 +60,9 @@ export function EmployeePicker() {
             <EmployeePinDialog
                 key={pinTarget?.id ?? 'none'} open={Boolean(pinTarget)}
                 employeeName={pinTarget?.name ?? ''} onOpenChange={(open) => !open && setPinTarget(null)}
-                onSubmit={(pin) => {
+                onSubmit={async (pin) => {
                     if (!pinTarget) return false;
-                    const correct = pin === pinTarget.pin;
+                    const correct = await verifyEmployeePin(pinTarget, pin);
                     if (correct) {
                         setEmployee({id: pinTarget.id, name: pinTarget.name,});
                         setPinTarget(null);

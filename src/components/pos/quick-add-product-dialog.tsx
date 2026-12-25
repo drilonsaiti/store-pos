@@ -14,6 +14,7 @@ import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {useCreateProduct} from '@/hooks/use-products';
 import {
+    type ProductFormInput,
     type ProductFormValues,
     productSchema,
 } from '@/lib/validation/product-schema';
@@ -59,7 +60,7 @@ export function QuickAddProductDialog({
         handleSubmit,
         control,
         formState: {errors, isSubmitting},
-    } = useForm<ProductFormValues>({
+    } = useForm<ProductFormInput, unknown, ProductFormValues>({
         resolver: zodResolver(productSchema),
         defaultValues: defaultValues(barcode),
     });

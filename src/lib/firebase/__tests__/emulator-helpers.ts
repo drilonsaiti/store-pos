@@ -64,6 +64,15 @@ export async function staffDb(uid = 'staff-1'): Promise<Database> {
     return asModularDb(testEnv.authenticatedContext(uid).database());
 }
 
+/** A staff member with the restricted 'cashier' role. */
+export async function cashierDb(uid = 'cashier-1'): Promise<Database> {
+    const testEnv = await getTestEnv();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+        await set(ref(asModularDb(context.database()), `staff/${uid}`), 'cashier');
+    });
+    return asModularDb(testEnv.authenticatedContext(uid).database());
+}
+
 /** A database instance authenticated, but deliberately NOT on the staff
  * allowlist — for asserting the allowlist itself is enforced. */
 export async function nonStaffDb(uid = 'intruder'): Promise<Database> {

@@ -126,7 +126,7 @@ describe('createSale — atomic stock decrement (the original P0 bug)', () => {
         expect(qtySnap.val()).toBe(100 - 2 * 24);
     });
 
-    it('is rejected atomically — including the sale record itself — when it would take stock negative', async () => {
+    it('still records a sale that takes stock below zero (oversell), together with the stock change', async () => {
         const product = await seedProduct({quantity: 2});
 
         const sale = makeSaleInput({
@@ -150,18 +150,25 @@ describe('createSale — atomic stock decrement (the original P0 bug)', () => {
             -1
         );
 
-        await expect(createSale(sale, stockDeltas)).rejects.toThrow();
+        const created = await createSale(sale, stockDeltas);
 
-        // Neither the stock decrement NOR the sale record should have
-        // landed — proving the multi-path update was rejected as a whole,
-        // not partially (the .validate rule on quantity >= 0 is what
-        // rejects it; this is what Fix #1 + Fix #3 combined actually buy
-        // you server-side).
         const qtySnap = await get(ref(state.db as Database, `products/${product.id}/quantity`));
-        expect(qtySnap.val()).toBe(2);
+        expect(qtySnap.val()).toBe(-3);
 
-        const salesSnap = await get(ref(state.db as Database, 'sale'));
-        expect(salesSnap.exists()).toBe(false);
+        const saleSnap = await get(ref(state.db as Database, `sale/${created.id}`));
+        expect(saleSnap.exists()).toBe(true);
+    });
+
+    it('does not write a sale or its stock change twice when retried under the same id', async () => {
+        const product = await seedProduct({quantity: 10});
+        const sale = makeSaleInput({totalPrice: 10, totalQuantity: 1});
+        const stockDeltas = [{productId: product.id, delta: -1}];
+
+        await createSale(sale, stockDeltas, {saleId: 'fixed-sale-id'});
+        await createSale(sale, stockDeltas, {saleId: 'fixed-sale-id', skipIfExists: true});
+
+        const qtySnap = await get(ref(state.db as Database, `products/${product.id}/quantity`));
+        expect(qtySnap.val()).toBe(9);
     });
 
     it('allows a sale that takes stock exactly to zero', async () => {

@@ -10,7 +10,8 @@ import {useFormatCurrency} from '@/hooks/use-currency';
 
 interface Props {
     products: Product[];
-    onDelete: (product: Product) => void;
+    /** Omit to hide the delete action (e.g. for staff who can't delete). */
+    onDelete?: ((product: Product) => void) | undefined;
 }
 
 export function ProductTable({products, onDelete}: Props) {
@@ -53,14 +54,16 @@ export function ProductTable({products, onDelete}: Props) {
                                             <Pencil className="h-4 w-4"/>
                                         </Link>
                                     </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        aria-label={`Delete ${product.name}`}
-                                        onClick={() => onDelete(product)}
-                                    >
-                                        <Trash2 className="h-4 w-4"/>
-                                    </Button>
+                                    {onDelete && (
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            aria-label={`Delete ${product.name}`}
+                                            onClick={() => onDelete(product)}
+                                        >
+                                            <Trash2 className="h-4 w-4"/>
+                                        </Button>
+                                    )}
                                 </div>
                             </TableCell>
                         </TableRow>

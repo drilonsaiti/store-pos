@@ -8,6 +8,8 @@ import {ThemeProvider} from 'next-themes';
 import {Toaster} from 'sonner';
 import {AuthProvider} from '@/components/auth/auth-provider';
 
+const PERSISTED_QUERY_ROOTS = new Set(['products', 'employees', 'staff-role']);
+
 export function Providers({children}: { children: React.ReactNode }) {
     const [queryClient] = React.useState(
         () =>
@@ -40,7 +42,19 @@ export function Providers({children}: { children: React.ReactNode }) {
             {persister ? (
                 <PersistQueryClientProvider
                     client={queryClient}
-                    persistOptions={{persister, maxAge: 1000 * 60 * 60 * 24}}
+                    persistOptions={{
+                        persister,
+                        maxAge: 1000 * 60 * 60 * 24,
+                        // Only what the POS needs to work offline after a
+                        // reload. Sales history grows without limit and would
+                        // fill localStorage (~5 MB) — which the offline sale
+                        // queue shares — so it is never written there.
+                        dehydrateOptions: {
+                            shouldDehydrateQuery: (q) =>
+                                q.state.status === 'success' &&
+                                PERSISTED_QUERY_ROOTS.has(String(q.queryKey[0])),
+                        },
+                    }}
                 >
                     {content}
                 </PersistQueryClientProvider>

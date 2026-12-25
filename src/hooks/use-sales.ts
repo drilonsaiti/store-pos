@@ -12,6 +12,21 @@ export function useSales() {
     return useQuery({queryKey: SALES_KEY, queryFn: api.getSales, staleTime: 15_000});
 }
 
+/** Sales from the last `days` local days (today included) — what the
+ * dashboard needs, without downloading the full history. */
+export function useRecentSales(days: number) {
+    return useQuery({
+        queryKey: ['sales', 'recent', days],
+        queryFn: () => {
+            const start = new Date();
+            start.setHours(0, 0, 0, 0);
+            start.setDate(start.getDate() - (days - 1));
+            return api.getSalesBetween(start.toISOString());
+        },
+        staleTime: 15_000,
+    });
+}
+
 export function useSale(id: string | undefined) {
     return useQuery({
         queryKey: ['sales', id],
@@ -23,8 +38,8 @@ export function useSale(id: string | undefined) {
 export function useCreateSale() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: ({sale, stockDeltas}: {sale: SaleInput; stockDeltas: StockDelta[]}) =>
-            api.createSale(sale, stockDeltas),
+        mutationFn: ({sale, stockDeltas, saleId}: {sale: SaleInput; stockDeltas: StockDelta[]; saleId?: string | undefined}) =>
+            api.createSale(sale, stockDeltas, saleId ? {saleId} : {}),
         onSuccess: () => {
             queryClient.invalidateQueries({queryKey: SALES_KEY});
             queryClient.invalidateQueries({queryKey: ['products']});
@@ -45,9 +60,13 @@ export function useDeleteSale() {
             queryClient.setQueryData<Sale[]>(SALES_KEY, (old) => old?.filter((s) => s.id !== id));
             return {previous};
         },
-        onError: (_err, _id, context) => {
+        onError: (err, _id, context) => {
             queryClient.setQueryData(SALES_KEY, context?.previous);
-            toast.error('Could not delete the sale. Try again.');
+            toast.error(
+                (err as { code?: string })?.code === 'PERMISSION_DENIED'
+                    ? 'Only the store owner can delete sales.'
+                    : 'Could not delete the sale. Try again.'
+            );
         },
         onSuccess: () => toast.success('Sale deleted'),
         onSettled: () => queryClient.invalidateQueries({queryKey: SALES_KEY}),
@@ -71,11 +90,33 @@ export function useRefundSale() {
             queryClient.invalidateQueries({queryKey: ['products']});
             toast.success('Refund recorded');
         },
-        onError: (error) =>
+        onError: (error) => {
+            if (error instanceof api.RefundStockNotAppliedError) {
+                // The refund itself was saved — refresh so the sale shows it,
+                // with its "Restock now" action.
+                queryClient.invalidateQueries({queryKey: SALES_KEY});
+                toast.warning(error.message);
+                return;
+            }
             toast.error(
                 error instanceof Error && error.name === 'RefundExceedsAvailableError'
                     ? error.message
                     : 'Could not process the refund. Try again.'
-            ),
+            );
+        },
+    });
+}
+
+export function useApplyRefundStock() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({saleId, refundId}: {saleId: string; refundId: string}) =>
+            api.applyRefundStock(saleId, refundId),
+        onSuccess: () => {
+            queryClient.invalidateQueries({queryKey: SALES_KEY});
+            queryClient.invalidateQueries({queryKey: ['products']});
+            toast.success('Stock restocked');
+        },
+        onError: () => toast.error('Could not update the stock. Check the connection and try again.'),
     });
 }

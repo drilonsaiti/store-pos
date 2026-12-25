@@ -12,10 +12,12 @@ import {ConfirmDialog} from '@/components/ui/confirm-dialog';
 import {EmployeeFormDialog} from '@/components/settings/employee-form-dialog';
 import {useDeleteEmployee, useEmployees} from '@/hooks/use-employees';
 import type {Employee} from '@/types/employee';
+import {useCanManage} from '@/hooks/use-staff-role';
 
 export default function EmployeesPage() {
     const {data: employees, isLoading} = useEmployees();
     const deleteEmployee = useDeleteEmployee();
+    const canManage = useCanManage();
     const [formOpen, setFormOpen] = useState(false);
     const [editing, setEditing] = useState<Employee | null>(null);
     const [pendingDelete, setPendingDelete] = useState<Employee | null>(null);
@@ -29,15 +31,19 @@ export default function EmployeesPage() {
                         tagged with
                         their name for the end-of-day report.
                     </p>
-                    <Button
-                        onClick={() => {
-                            setEditing(null);
-                            setFormOpen(true);
-                        }}
-                    >
-                        <Plus className="h-4 w-4"/>
-                        Add
-                    </Button>
+                    {canManage ? (
+                        <Button
+                            onClick={() => {
+                                setEditing(null);
+                                setFormOpen(true);
+                            }}
+                        >
+                            <Plus className="h-4 w-4"/>
+                            Add
+                        </Button>
+                    ) : (
+                        <p className="shrink-0 text-sm text-muted-foreground">Only the store owner can change employees.</p>
+                    )}
                 </div>
 
                 {isLoading && (
@@ -53,7 +59,7 @@ export default function EmployeesPage() {
                         icon={UsersRound}
                         title="No employees yet"
                         description="Add your team so sales can be attributed to whoever's on the register."
-                        action={
+                        action={canManage &&
                             <Button
                                 onClick={() => {
                                     setEditing(null);
@@ -76,7 +82,7 @@ export default function EmployeesPage() {
                                         {employee.active ? 'Active' : 'Inactive'}
                                     </Badge>
                                 </div>
-                                <div className="flex gap-1">
+                                {canManage && <div className="flex gap-1">
                                     <Button
                                         variant="ghost"
                                         size="icon"
@@ -96,7 +102,7 @@ export default function EmployeesPage() {
                                     >
                                         <Trash2 className="h-4 w-4"/>
                                     </Button>
-                                </div>
+                                </div>}
                             </div>
                         </Card>
                     ))}

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {act} from 'react';
-import {renderHook, waitFor} from '@testing-library/react';
+import {cleanup, renderHook, waitFor} from '@testing-library/react';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import type {ReactNode} from 'react';
 
@@ -30,13 +30,13 @@ function makeSaleInput(overrides: Partial<SaleInput> = {}): SaleInput {
     };
 }
 
-function renderQueueHook() {
+function renderQueueHook(options: {autoSync?: boolean} = {}) {
     const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}});
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
     const wrapper = ({children}: {children: ReactNode}) => (
         <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     );
-    const result = renderHook(() => useOfflineSaleQueue(), {wrapper});
+    const result = renderHook(() => useOfflineSaleQueue(options), {wrapper});
     return {...result, invalidateSpy};
 }
 
@@ -75,10 +75,14 @@ beforeEach(() => {
     window.localStorage.clear();
     vi.mocked(salesApi.createSale).mockReset();
     vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.error).mockClear();
     mockLocksGranted(); // sensible default for tests that aren't about locking itself
 });
 
 afterEach(() => {
+    // Unmount every hook from the previous test, so an auto-syncing instance
+    // left mounted can't sync during the next one.
+    cleanup();
     Reflect.deleteProperty(globalThis.navigator, 'locks');
 });
 
@@ -108,7 +112,7 @@ describe('useOfflineSaleQueue — core sync behavior', () => {
             await result.current.sync();
         });
 
-        expect(salesApi.createSale).toHaveBeenCalledWith(sale, stockDeltas);
+        expect(salesApi.createSale).toHaveBeenCalledWith(sale, stockDeltas, {});
         expect(result.current.pendingCount).toBe(0);
     });
 
@@ -243,8 +247,38 @@ describe('useOfflineSaleQueue — reactivity to the underlying queue', () => {
     });
 });
 
-describe('useOfflineSaleQueue — auto-sync on reconnect', () => {
+describe('useOfflineSaleQueue — automatic sync', () => {
     it('triggers a sync automatically when the browser fires the online event', async () => {
+        vi.mocked(salesApi.createSale).mockRejectedValueOnce(new Error('offline'))
+            .mockResolvedValue({id: 'x', ...makeSaleInput()});
+        act(() => {
+            enqueueSale(makeSaleInput(), []);
+        });
+        const {result} = renderQueueHook({autoSync: true});
+        // The sync on mount fails (still offline) and leaves the sale queued.
+        await waitFor(() => expect(salesApi.createSale).toHaveBeenCalledTimes(1));
+        expect(result.current.pendingCount).toBe(1);
+
+        await act(async () => {
+            window.dispatchEvent(new Event('online'));
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        await waitFor(() => expect(result.current.pendingCount).toBe(0));
+    });
+
+    it('syncs sales already waiting when the app loads while online (no online event needed)', async () => {
+        vi.mocked(salesApi.createSale).mockResolvedValue({id: 'x', ...makeSaleInput()});
+        act(() => {
+            enqueueSale(makeSaleInput(), []);
+        });
+        const {result} = renderQueueHook({autoSync: true});
+
+        await waitFor(() => expect(result.current.pendingCount).toBe(0));
+        expect(salesApi.createSale).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not auto-sync from instances that only read the queue', async () => {
         vi.mocked(salesApi.createSale).mockResolvedValue({id: 'x', ...makeSaleInput()});
         act(() => {
             enqueueSale(makeSaleInput(), []);
@@ -253,11 +287,99 @@ describe('useOfflineSaleQueue — auto-sync on reconnect', () => {
 
         await act(async () => {
             window.dispatchEvent(new Event('online'));
-            // Let the async sync() triggered by the event listener resolve.
             await new Promise((resolve) => setTimeout(resolve, 0));
         });
 
-        await waitFor(() => expect(salesApi.createSale).toHaveBeenCalled());
+        expect(salesApi.createSale).not.toHaveBeenCalled();
+    });
+});
+
+describe('useOfflineSaleQueue — refused sales and duplicate protection', () => {
+    it('sets a refused sale aside and keeps syncing the sales after it', async () => {
+        vi.mocked(salesApi.createSale)
+            .mockRejectedValueOnce(Object.assign(new Error('Permission denied'), {code: 'PERMISSION_DENIED'}))
+            .mockResolvedValue({id: 'x', ...makeSaleInput()});
+        act(() => {
+            enqueueSale(makeSaleInput({totalPrice: 1}), []);
+            enqueueSale(makeSaleInput({totalPrice: 2}), []);
+            enqueueSale(makeSaleInput({totalPrice: 3}), []);
+        });
+        const {result} = renderQueueHook();
+        await waitFor(() => expect(result.current.pendingCount).toBe(3));
+
+        await act(async () => {
+            await result.current.sync();
+        });
+
+        expect(salesApi.createSale).toHaveBeenCalledTimes(3);
+        expect(result.current.pendingCount).toBe(0);
+        expect(result.current.failedCount).toBe(1);
+        expect(result.current.failed[0]?.sale.totalPrice).toBe(1);
+        expect(result.current.failed[0]?.failed?.code).toBe('PERMISSION_DENIED');
+        expect(toast.error).toHaveBeenCalled();
+    });
+
+    it('does not retry a refused sale automatically, but does when asked to', async () => {
+        vi.mocked(salesApi.createSale)
+            .mockRejectedValueOnce(Object.assign(new Error('denied'), {code: 'PERMISSION_DENIED'}))
+            .mockResolvedValue({id: 'x', ...makeSaleInput()});
+        act(() => {
+            enqueueSale(makeSaleInput(), []);
+        });
+        const {result} = renderQueueHook();
+        await waitFor(() => expect(result.current.pendingCount).toBe(1));
+
+        await act(async () => {
+            await result.current.sync();
+        });
+        await act(async () => {
+            await result.current.sync();
+        });
+        expect(salesApi.createSale).toHaveBeenCalledTimes(1);
+
+        const localId = result.current.failed[0]!.localId;
+        await act(async () => {
+            await result.current.retry(localId);
+        });
+
+        expect(salesApi.createSale).toHaveBeenCalledTimes(2);
+        expect(result.current.failedCount).toBe(0);
+        expect(result.current.pendingCount).toBe(0);
+    });
+
+    it('can discard a refused sale', async () => {
+        vi.mocked(salesApi.createSale)
+            .mockRejectedValueOnce(Object.assign(new Error('denied'), {code: 'PERMISSION_DENIED'}));
+        act(() => {
+            enqueueSale(makeSaleInput(), []);
+        });
+        const {result} = renderQueueHook();
+        await waitFor(() => expect(result.current.pendingCount).toBe(1));
+        await act(async () => {
+            await result.current.sync();
+        });
+
+        act(() => {
+            result.current.discard(result.current.failed[0]!.localId);
+        });
+
+        expect(result.current.queue).toHaveLength(0);
+    });
+
+    it('retries a queued sale under its original id and asks the server to skip it if already saved', async () => {
+        vi.mocked(salesApi.createSale).mockResolvedValue({id: 'sale-123', ...makeSaleInput()});
+        const sale = makeSaleInput();
+        act(() => {
+            enqueueSale(sale, [], 'sale-123');
+        });
+        const {result} = renderQueueHook();
+        await waitFor(() => expect(result.current.pendingCount).toBe(1));
+
+        await act(async () => {
+            await result.current.sync();
+        });
+
+        expect(salesApi.createSale).toHaveBeenCalledWith(sale, [], {saleId: 'sale-123', skipIfExists: true});
     });
 });
 

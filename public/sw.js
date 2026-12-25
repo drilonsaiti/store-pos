@@ -3,7 +3,7 @@
 // cache — Firebase reads/writes still need a real connection; the offline
 // sale queue (see src/lib/offline/sale-queue.ts) is what covers the POS
 // itself while offline.
-const CACHE_NAME = 'store-console-shell-v1';
+const CACHE_NAME = 'store-console-shell-v2';
 const SHELL_ASSETS = ['/', '/manifest.json', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -22,21 +22,38 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-    if (event.request.method !== 'GET') return;
+    const request = event.request;
+    if (request.method !== 'GET') return;
 
-    const url = new URL(event.request.url);
-    // Never intercept Firebase traffic — those requests need real network
-    // semantics (auth tokens, streaming), not a cache-or-network guess.
-    if (url.hostname.includes('firebaseio.com') || url.hostname.includes('googleapis.com')) return;
+    const url = new URL(request.url);
+    // Only this app's own files. Everything else — Firebase (including
+    // regional *.firebasedatabase.app hosts and their long-polling requests),
+    // Google APIs, anything third-party — goes straight to the network,
+    // never through this cache.
+    if (url.origin !== self.location.origin) return;
+    // Next.js dev/HMR and data requests change constantly; don't cache them.
+    if (url.pathname.startsWith('/_next/webpack-hmr') || url.pathname.startsWith('/__nextjs')) return;
 
     event.respondWith(
-        fetch(event.request)
+        fetch(request)
             .then((response) => {
-                const copy = response.clone();
-                caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {
-                });
+                // Cache only complete, successful, same-origin responses — never
+                // error pages, redirects or partial (range) responses.
+                if (response.ok && response.status === 200 && response.type === 'basic') {
+                    const copy = response.clone();
+                    caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {
+                    });
+                }
                 return response;
             })
-            .catch(() => caches.match(event.request).then((cached) => cached || caches.match('/')))
+            .catch(() =>
+                caches.match(request).then((cached) => {
+                    if (cached) return cached;
+                    // Fall back to the cached shell only for page navigations,
+                    // not for scripts/styles/images.
+                    if (request.mode === 'navigate') return caches.match('/');
+                    return Response.error();
+                })
+            )
     );
 });

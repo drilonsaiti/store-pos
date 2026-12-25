@@ -10,6 +10,7 @@ import {Input} from '@/components/ui/input';
 import {Button} from '@/components/ui/button';
 import {ConfirmDialog} from '@/components/ui/confirm-dialog';
 import {useDeleteSale, useSales} from '@/hooks/use-sales';
+import {useCanManage} from '@/hooks/use-staff-role';
 import {useDebouncedValue} from '@/hooks/use-debounced-value';
 import {useInfiniteList} from '@/hooks/use-infinite-list';
 import {isToday} from '@/lib/utils/dates';
@@ -21,6 +22,7 @@ type DateFilter = 'all' | 'today';
 export default function SalesPage() {
     const {data: sales, isLoading, isError} = useSales();
     const deleteSale = useDeleteSale();
+    const canManage = useCanManage();
     const [queryInput, setQueryInput] = useState('');
     const query = useDebouncedValue(queryInput, 200);
     const [dateFilter, setDateFilter] = useState<DateFilter>('all');
@@ -92,7 +94,7 @@ export default function SalesPage() {
 
                 {visible.length > 0 && (
                     <>
-                        <SalesTable sales={visible} onDelete={setPendingDelete}/>
+                        <SalesTable sales={visible} onDelete={canManage ? setPendingDelete : undefined}/>
                         <div ref={sentinelRef} className="h-1"/>
                         {hasMore && (
                             <div className="mt-4 flex justify-center">

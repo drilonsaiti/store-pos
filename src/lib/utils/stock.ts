@@ -10,13 +10,17 @@ interface LineLike {
     idProduct: string;
     quantity: number;
     mode?: CartLineMode;
+    /** Pack size recorded on the line when it was sold; wins over the
+     * product's current pack size, which may have changed since. */
+    piecesPerPackage?: number;
 }
 
 /**
  * Converts sale/refund line items into per-product stock deltas.
  * `sign` is -1 for a sale (stock goes down) and +1 for a refund (stock goes
- * back up). Package lines are converted to pieces using the product's
- * current `packageOption.piecesPerPackage`; lines referencing a
+ * back up). Package lines are converted to pieces using the pack size
+ * recorded on the line (falling back to the product's current
+ * `packageOption.piecesPerPackage` for older sales); lines referencing a
  * since-deleted product are skipped — nothing to adjust.
  */
 export function computeStockDeltas(
@@ -33,7 +37,7 @@ export function computeStockDeltas(
 
         const pieces =
             line.mode === 'package'
-                ? line.quantity * (product.packageOption?.piecesPerPackage ?? 1)
+                ? line.quantity * (line.piecesPerPackage ?? product.packageOption?.piecesPerPackage ?? 1)
                 : line.quantity;
 
         deltas.set(line.idProduct, (deltas.get(line.idProduct) ?? 0) + sign * pieces);

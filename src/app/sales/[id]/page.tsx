@@ -11,7 +11,8 @@ import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {ConfirmDialog} from '@/components/ui/confirm-dialog';
 import {RefundDialog} from '@/components/sales/refund-dialog';
-import {useDeleteSale, useSale} from '@/hooks/use-sales';
+import {useApplyRefundStock, useDeleteSale, useSale} from '@/hooks/use-sales';
+import {useCanManage} from '@/hooks/use-staff-role';
 import {useFormatCurrency} from '@/hooks/use-currency';
 import {formatDateTime} from '@/lib/utils/dates';
 import {getSaleNetTotal, getSaleRefundedTotal} from '@/lib/utils/refund';
@@ -21,6 +22,8 @@ export default function SaleDetailPage() {
     const router = useRouter();
     const {data: sale, isLoading} = useSale(id);
     const deleteSale = useDeleteSale();
+    const applyRefundStock = useApplyRefundStock();
+    const canManage = useCanManage();
     const fmt = useFormatCurrency();
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [refundOpen, setRefundOpen] = useState(false);
@@ -53,10 +56,12 @@ export default function SaleDetailPage() {
                                             onClick={() => setRefundOpen(true)}>
                                         <Undo2 className="h-4 w-4"/>
                                     </Button>
-                                    <Button variant="outline" size="icon" aria-label="Delete sale"
-                                            onClick={() => setConfirmOpen(true)}>
-                                        <Trash2 className="h-4 w-4"/>
-                                    </Button>
+                                    {canManage && (
+                                        <Button variant="outline" size="icon" aria-label="Delete sale"
+                                                onClick={() => setConfirmOpen(true)}>
+                                            <Trash2 className="h-4 w-4"/>
+                                        </Button>
+                                    )}
                                 </div>
                             </div>
                             <Table>
@@ -98,6 +103,19 @@ export default function SaleDetailPage() {
                                                 </div>
                                                 {refund.reason &&
                                                     <p className="mt-1 text-xs text-muted-foreground">{refund.reason}</p>}
+                                                {refund.stockApplied === false && (
+                                                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-warning/15 px-2 py-1.5 text-xs text-warning">
+                                                        <span>Stock for this refund has not been put back yet.</span>
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            disabled={applyRefundStock.isPending}
+                                                            onClick={() => applyRefundStock.mutate({saleId: sale.id, refundId: refund.id})}
+                                                        >
+                                                            {applyRefundStock.isPending ? 'Restocking…' : 'Restock Now'}
+                                                        </Button>
+                                                    </div>
+                                                )}
                                                 <ul className="mt-1 text-xs text-muted-foreground">
                                                     {refund.lines.map((l, i) => (
                                                         <li key={i}>

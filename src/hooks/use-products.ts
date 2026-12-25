@@ -41,7 +41,9 @@ export function useCreateProduct() {
         },
         onError: (error) =>
             toast.error(
-                error instanceof api.DuplicateBarcodeError ? error.message : 'Could not add the product. Try again.'
+                error instanceof api.DuplicateBarcodeError || error instanceof api.ProductWriteRejectedError
+                    ? error.message
+                    : 'Could not add the product. Try again.'
             ),
     });
 }
@@ -56,7 +58,7 @@ export function useBulkCreateProducts() {
         },
         onError: (error) =>
             toast.error(
-                error instanceof api.DuplicateBarcodeError
+                error instanceof api.DuplicateBarcodeError || error instanceof api.ProductWriteRejectedError
                     ? `Import failed — ${error.message}`
                     : 'Import failed. No products were saved.'
             ),
@@ -74,7 +76,9 @@ export function useUpdateProduct() {
         },
         onError: (error) =>
             toast.error(
-                error instanceof api.DuplicateBarcodeError ? error.message : 'Could not update the product. Try again.'
+                error instanceof api.DuplicateBarcodeError || error instanceof api.ProductWriteRejectedError
+                    ? error.message
+                    : 'Could not update the product. Try again.'
             ),
     });
 }
@@ -89,9 +93,13 @@ export function useDeleteProduct() {
             queryClient.setQueryData<Product[]>(PRODUCTS_KEY, (old) => old?.filter((p) => p.id !== id));
             return {previous};
         },
-        onError: (_err, _id, context) => {
+        onError: (err, _id, context) => {
             queryClient.setQueryData(PRODUCTS_KEY, context?.previous);
-            toast.error('Could not delete the product. Try again.');
+            toast.error(
+                err instanceof api.ProductWriteRejectedError
+                    ? 'Only the store owner can delete products.'
+                    : 'Could not delete the product. Try again.'
+            );
         },
         onSuccess: () => toast.success('Product deleted'),
         onSettled: () => queryClient.invalidateQueries({queryKey: PRODUCTS_KEY}),

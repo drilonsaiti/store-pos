@@ -1,4 +1,4 @@
-import { ref, get, set, push, update, remove, child, runTransaction } from 'firebase/database';
+import {child, get, onValue, push, ref, runTransaction, update} from 'firebase/database';
 import {FirebaseUnavailableError, getDb} from './client';
 import type {PackageOption, Product, ProductInput, SaleUnit, WeightUnit} from '@/types/product';
 
@@ -10,6 +10,41 @@ export class DuplicateBarcodeError extends Error {
         super(`Barcode "${barcode}" is already used by another product.`);
         this.name = 'DuplicateBarcodeError';
     }
+}
+
+/** The server refused a product write for a reason other than a barcode
+ * clash — usually a permissions rule (e.g. a cashier deleting a product). */
+export class ProductWriteRejectedError extends Error {
+    constructor(cause?: unknown) {
+        super('The server refused this change. Your account may not be allowed to do this.');
+        this.name = 'ProductWriteRejectedError';
+        this.cause = cause;
+    }
+}
+
+/** A refused write used to be reported as "duplicate barcode" every time.
+ * Look the barcode(s) up instead, and only say so when one really is taken
+ * by another product. */
+async function explainRejectedWrite(
+    error: unknown,
+    barcodes: string[],
+    productIds: string[] = []
+): Promise<never> {
+    if ((error as { code?: string })?.code !== 'PERMISSION_DENIED') {
+        throw new FirebaseUnavailableError(error);
+    }
+    for (const barCode of barcodes) {
+        let owner: unknown = null;
+        try {
+            owner = (await get(ref(getDb(), `${BARCODE_PATH}/${barCode}`))).val();
+        } catch {
+            // Can't check — fall through to the generic message.
+        }
+        if (typeof owner === 'string' && !productIds.includes(owner)) {
+            throw new DuplicateBarcodeError(barCode);
+        }
+    }
+    throw new ProductWriteRejectedError(error);
 }
 
 type RawProduct = Omit<Product, 'id' | 'barCode' | 'saleUnit'> & {
@@ -63,6 +98,22 @@ export async function getProducts(): Promise<Product[]> {
     }
 }
 
+/** Live product list: called with the full list now and after every change
+ * anywhere. Returns the unsubscribe function. */
+export function subscribeToProducts(
+    onChange: (products: Product[]) => void,
+    onError: (error: Error) => void
+): () => void {
+    return onValue(
+        ref(getDb(), PATH),
+        (snapshot) => {
+            const value = snapshot.val() as Record<string, RawProduct> | null;
+            onChange(value ? Object.entries(value).map(([id, raw]) => normalizeProduct(id, raw)) : []);
+        },
+        onError
+    );
+}
+
 export async function getProduct(id: string): Promise<Product | null> {
     try {
         const snapshot = await get(child(ref(getDb(), PATH), id));
@@ -86,10 +137,7 @@ export async function createProduct(product: ProductInput): Promise<Product> {
 
         return {id: newRef.key as string, ...payload} as Product;
     } catch (error) {
-        if ((error as { code?: string })?.code === 'PERMISSION_DENIED') {
-            throw new DuplicateBarcodeError(product.barCode);
-        }
-        throw new FirebaseUnavailableError(error);
+        return explainRejectedWrite(error, [String(product.barCode).trim()]);
     }
 }
 
@@ -123,10 +171,11 @@ export async function bulkCreateProducts(products: ProductInput[]): Promise<Prod
         return created;
     } catch (error) {
         if (error instanceof DuplicateBarcodeError) throw error;
-        if ((error as { code?: string })?.code === 'PERMISSION_DENIED') {
-            throw new DuplicateBarcodeError('one or more rows collide with an existing product');
-        }
-        throw new FirebaseUnavailableError(error);
+        return explainRejectedWrite(
+            error,
+            products.map((p) => String(p.barCode).trim()),
+            []
+        );
     }
 }
 
@@ -166,10 +215,11 @@ export async function updateProduct(id: string, product: Partial<ProductInput>):
 
         await update(child(ref(getDb(), PATH), id), payload);
     } catch (error) {
-        if ((error as { code?: string })?.code === 'PERMISSION_DENIED') {
-            throw new DuplicateBarcodeError(String(payload.barCode));
-        }
-        throw new FirebaseUnavailableError(error);
+        return explainRejectedWrite(
+            error,
+            typeof payload.barCode === 'string' ? [payload.barCode] : [],
+            [id]
+        );
     }
 }
 
@@ -187,6 +237,7 @@ export async function deleteProduct(id: string): Promise<void> {
 
         await update(ref(getDb()), updates);
     } catch (error) {
+        if ((error as { code?: string })?.code) throw new ProductWriteRejectedError(error);
         throw new FirebaseUnavailableError(error);
     }
 }

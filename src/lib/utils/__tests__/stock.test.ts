@@ -48,6 +48,18 @@ describe('computeStockDeltas', () => {
         expect(deltas).toEqual([{productId: 'p1', delta: -0.35}]);
     });
 
+    it('uses the pack size recorded on the line, not the product\u2019s current one (pack size changed since the sale)', () => {
+        const products = [
+            makeProduct({id: 'p1', quantity: 100, packageOption: {piecesPerPackage: 12, packagePrice: 20}}),
+        ];
+        const deltas = computeStockDeltas(
+            [{idProduct: 'p1', quantity: 2, mode: 'package', piecesPerPackage: 24}],
+            products,
+            1
+        );
+        expect(deltas).toEqual([{productId: 'p1', delta: 48}]);
+    });
+
     it('converts a package line to pieces using packageOption.piecesPerPackage', () => {
         const products = [
             makeProduct({id: 'p1', quantity: 100, packageOption: {piecesPerPackage: 24, packagePrice: 20}}),

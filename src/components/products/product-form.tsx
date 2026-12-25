@@ -4,6 +4,7 @@ import {useForm, useWatch} from 'react-hook-form';
 import {zodResolver} from '@hookform/resolvers/zod';
 import {useRouter} from 'next/navigation';
 import {
+    type ProductFormInput,
     type ProductFormValues,
     productSchema,
 } from '@/lib/validation/product-schema';
@@ -27,7 +28,7 @@ export function ProductForm({product, onSubmit, submitLabel}: Props) {
         handleSubmit,
         control,
         formState: {errors, isSubmitting},
-    } = useForm<ProductFormValues>({
+    } = useForm<ProductFormInput, unknown, ProductFormValues>({
         resolver: zodResolver(productSchema),
         defaultValues: {
             name: product?.name ?? '',
@@ -109,7 +110,12 @@ export function ProductForm({product, onSubmit, submitLabel}: Props) {
                         <Label htmlFor="barCode">Barcode</Label>
                         <Input
                             id="barCode"
-                            inputMode="numeric"
+                            // Text, not numeric: barcodes may contain letters
+                            // and hyphens, which a number pad can't type.
+                            inputMode="text"
+                            autoCapitalize="characters"
+                            autoComplete="off"
+                            spellCheck={false}
                             className="tabular"
                             {...register('barCode')}
                             aria-invalid={Boolean(errors.barCode)}

@@ -10,7 +10,7 @@ interface Props {
     employeeName: string;
     onOpenChange: (open: boolean) => void;
     /** Return true if the PIN was correct — the dialog handles clearing/error UI either way. */
-    onSubmit: (pin: string) => boolean;
+    onSubmit: (pin: string) => boolean | Promise<boolean>;
 }
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back'];
@@ -26,7 +26,7 @@ export function EmployeePinDialog({
     const [pin, setPin] = useState('');
     const [error, setError] = useState(false);
 
-    const handleDigit = (digit: string) => {
+    const handleDigit = async (digit: string) => {
         if (pin.length >= 4) return;
 
         const nextPin = `${pin}${digit}`;
@@ -38,7 +38,8 @@ export function EmployeePinDialog({
             return;
         }
 
-        const ok = onSubmit(nextPin);
+        setPin(nextPin);
+        const ok = await onSubmit(nextPin);
 
         if (!ok) {
             setError(true);
@@ -105,7 +106,7 @@ export function EmployeePinDialog({
                             <button
                                 key={i}
                                 type="button"
-                                onClick={() => handleDigit(key)}
+                                onClick={() => void handleDigit(key)}
                                 className="flex h-14 items-center justify-center rounded-md bg-secondary text-lg font-medium active:bg-secondary/70"
                             >
                                 {key}

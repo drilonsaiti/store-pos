@@ -11,6 +11,7 @@ import {useProducts} from '@/hooks/use-products';
 import {useRefundSale} from '@/hooks/use-sales';
 import {getRefundedQuantity} from '@/lib/utils/refund';
 import {computeStockDeltas} from '@/lib/utils/stock';
+import {RefundStockNotAppliedError} from '@/lib/firebase/sales';
 import type {Sale} from '@/types/sale';
 
 interface Props {
@@ -69,6 +70,7 @@ export function RefundDialog({sale, open, onOpenChange}: Props) {
                 price: line.price,
                 ...(line.mode ? {mode: line.mode} : {}),
                 ...(line.unitLabel ? {unitLabel: line.unitLabel} : {}),
+                ...(line.piecesPerPackage ? {piecesPerPackage: line.piecesPerPackage} : {}),
             }));
 
         // Lines referencing a since-deleted product are skipped inside
@@ -76,16 +78,23 @@ export function RefundDialog({sale, open, onOpenChange}: Props) {
         // can't restock a product that no longer exists.
         const stockDeltas = computeStockDeltas(refundLines, products, 1);
 
-        await refundSale.mutateAsync({
-            saleId: sale.id,
-            refund: {
-                date: new Date().toISOString(),
-                lines: refundLines,
-                amount: refundAmount,
-                ...(reason.trim() ? {reason: reason.trim()} : {}),
-            },
-            stockDeltas,
-        });
+        try {
+            await refundSale.mutateAsync({
+                saleId: sale.id,
+                refund: {
+                    date: new Date().toISOString(),
+                    lines: refundLines,
+                    amount: refundAmount,
+                    ...(reason.trim() ? {reason: reason.trim()} : {}),
+                },
+                stockDeltas,
+            });
+        } catch (error) {
+            // The hook already told the user. Only a refund that was saved
+            // (with its stock still to be put back) closes the dialog; any
+            // other failure keeps it open to try again.
+            if (!(error instanceof RefundStockNotAppliedError)) return;
+        }
         reset();
         onOpenChange(false);
     };

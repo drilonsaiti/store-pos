@@ -15,17 +15,40 @@ import {useAuth} from '@/components/auth/auth-provider';
 import {signOutUser} from '@/lib/firebase/auth/auth';
 import {EmployeePicker} from '@/components/settings/employee-picker';
 import {clearAppShellCache, clearLocalAppData} from '@/lib/utils/clear-local-data';
+import {useQueryClient} from '@tanstack/react-query';
+import {useState} from 'react';
+import {ConfirmDialog} from '@/components/ui/confirm-dialog';
+import {useOfflineSaleQueue} from '@/hooks/use-offline-sale-queue';
+import {useCartStore} from '@/stores/cart-store';
 
 export function Topbar({title}: {title: string}) {
     const {resolvedTheme, setTheme} = useTheme();
     const {user} = useAuth();
     const router = useRouter();
 
-    const handleSignOut = async () => {
+    const queryClient = useQueryClient();
+    const {pendingCount, failedCount} = useOfflineSaleQueue();
+    const unsyncedCount = pendingCount + failedCount;
+    const [confirmSignOut, setConfirmSignOut] = useState(false);
+
+    const signOutNow = async () => {
         await signOutUser();
+        // Drop the in-memory cache too — otherwise the query persister can
+        // write the products/sales cache straight back to localStorage.
+        queryClient.clear();
+        // The open cart belongs to this session, not the next person's.
+        useCartStore.getState().clear();
         clearLocalAppData();
         await clearAppShellCache();
         router.replace('/login');
+    };
+
+    const handleSignOut = () => {
+        if (unsyncedCount > 0) {
+            setConfirmSignOut(true);
+            return;
+        }
+        void signOutNow();
     };
 
     return (
@@ -96,6 +119,16 @@ export function Topbar({title}: {title: string}) {
                     </DropdownMenu>
                 )}
             </div>
+
+            <ConfirmDialog
+                open={confirmSignOut}
+                onOpenChange={setConfirmSignOut}
+                title="Sign out with unsynced sales?"
+                description={`${unsyncedCount} sale${unsyncedCount === 1 ? ' has' : 's have'} not reached the database yet. They stay on this device and sync after the next sign-in here — don't clear this browser's data until then.`}
+                confirmLabel="Sign Out"
+                destructive={false}
+                onConfirm={() => void signOutNow()}
+            />
         </header>
     );
 }

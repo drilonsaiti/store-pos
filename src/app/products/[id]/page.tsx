@@ -10,6 +10,7 @@ import {Skeleton} from '@/components/ui/skeleton';
 import {StockBadge} from '@/components/products/stock-badge';
 import {ConfirmDialog} from '@/components/ui/confirm-dialog';
 import {useDeleteProduct, useProduct} from '@/hooks/use-products';
+import {useCanManage} from '@/hooks/use-staff-role';
 import {useFormatCurrency} from '@/hooks/use-currency';
 import {formatDateTime} from '@/lib/utils/dates';
 import {useState} from 'react';
@@ -19,6 +20,7 @@ export default function ProductDetailPage() {
     const router = useRouter();
     const {data: product, isLoading} = useProduct(id);
     const deleteProduct = useDeleteProduct();
+    const canManage = useCanManage();
     const fmt = useFormatCurrency();
     const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -64,10 +66,12 @@ export default function ProductDetailPage() {
                                         Edit
                                     </Link>
                                 </Button>
-                                <Button variant="outline" onClick={() => setConfirmOpen(true)}>
-                                    <Trash2 className="h-4 w-4"/>
-                                    Delete
-                                </Button>
+                                {canManage && (
+                                    <Button variant="outline" onClick={() => setConfirmOpen(true)}>
+                                        <Trash2 className="h-4 w-4"/>
+                                        Delete
+                                    </Button>
+                                )}
                             </div>
                         </CardContent>
                     </Card>

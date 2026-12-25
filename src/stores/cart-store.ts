@@ -1,4 +1,5 @@
 import {create} from 'zustand';
+import {createJSONStorage, persist} from 'zustand/middleware';
 import type {CartItem, CartLineMode} from '@/types/cart';
 import type {Product} from '@/types/product';
 import {calculateCartTotal} from '@/lib/utils/currency';
@@ -72,7 +73,13 @@ function roundQuantity(value: number, mode: CartLineMode): number {
     return Math.round(value * 1000) / 1000;
 }
 
-export const useCartStore = create<CartState>((set, get) => ({
+/** The open cart is saved on the device, so a reload or a crashed tab in the
+ * middle of serving a customer doesn't lose the basket. Hydration is skipped
+ * at creation (the server render always has an empty cart) and done by the
+ * POS screen after mount, to avoid a hydration mismatch. */
+export const CART_STORAGE_KEY = 'store-console:cart';
+
+export const useCartStore = create<CartState>()(persist((set, get) => ({
     items: [],
 
     addProduct: (product) => {
@@ -115,6 +122,9 @@ export const useCartStore = create<CartState>((set, get) => ({
                 purchasePrice: product.purchasePrice,
                 quantity: roundQuantity(quantity, mode),
                 ...(unitLabel ? {unitLabel} : {}),
+                ...(mode === 'package' && product.packageOption
+                    ? {piecesPerPackage: product.packageOption.piecesPerPackage}
+                    : {}),
             };
 
             return {
@@ -228,5 +238,10 @@ export const useCartStore = create<CartState>((set, get) => ({
                 sum + (i.mode === 'weight' ? 1 : i.quantity),
             0
         ),
+}), {
+    name: CART_STORAGE_KEY,
+    version: 1,
+    storage: createJSONStorage(() => window.localStorage),
+    partialize: (state) => ({items: state.items}),
+    skipHydration: true,
 }));
-

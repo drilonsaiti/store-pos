@@ -72,9 +72,9 @@ Most small-store POS tools are either expensive SaaS subscriptions or clunky leg
 
 | Layer | Choice |
 |---|---|
-| Framework | [Next.js 14](https://nextjs.org/) (App Router) + TypeScript (strict) |
+| Framework | [Next.js 16](https://nextjs.org/) (App Router) + React 19 + TypeScript (strict) |
 | Styling | [Tailwind CSS](https://tailwindcss.com/) + local shadcn/ui-style primitives |
-| Server state | [TanStack Query](https://tanstack.com/query), persisted to `localStorage` |
+| Server state | [TanStack Query](https://tanstack.com/query); products/employees persisted to `localStorage`, products kept live via a Realtime Database listener |
 | Client state | [Zustand](https://github.com/pmndrs/zustand) (cart), React Context (auth) |
 | Forms & validation | [React Hook Form](https://react-hook-form.com/) + [Zod](https://zod.dev/) |
 | Data & auth | [Firebase Realtime Database](https://firebase.google.com/docs/database) + Firebase Authentication |
@@ -120,29 +120,28 @@ npm run dev                        # http://localhost:3000
 
 ### Security rules (required before production use)
 
-Firebase's client API key is not a secret, which means anyone can call the sign-up API directly against your project. Don't rely on `auth != null` alone — allowlist by UID:
+Firebase's client API key is not a secret, which means anyone can call the sign-up API directly against your project. Don't rely on `auth != null` alone — the rules in [`database.rules.json`](database.rules.json) allowlist by UID under `staff/`. Deploy them with:
 
-```json
-{
-  "rules": {
-    "staff": { ".read": false, "$uid": { ".write": false } },
-    "products": {
-      ".read": "auth != null && root.child('staff').child(auth.uid).exists()",
-      ".write": "auth != null && root.child('staff').child(auth.uid).exists()"
-    },
-    "sale": {
-      ".read": "auth != null && root.child('staff').child(auth.uid).exists()",
-      ".write": "auth != null && root.child('staff').child(auth.uid).exists()"
-    },
-    "employees": {
-      ".read": "auth != null && root.child('staff').child(auth.uid).exists()",
-      ".write": "auth != null && root.child('staff').child(auth.uid).exists()"
-    }
-  }
-}
+```bash
+firebase deploy --only database
 ```
 
-After someone signs up, they have **zero** access until you manually add their UID under `staff/` in the Firebase Console.
+After someone signs up, they have **zero** access until you add their UID under `staff/` in the Firebase Console. A signed-in account that isn't on the list sees a screen showing its UID, so it's easy to copy.
+
+#### Roles
+
+The value you store under `staff/<uid>` sets the role:
+
+| `staff/<uid>` value | Role | Can |
+|---|---|---|
+| `true` or `"owner"` | Owner | Everything |
+| `"cashier"` | Cashier | Sell, refund, add and edit products and stock — but **not** delete sales or products, or add/edit/remove employees |
+
+Existing `true` entries keep full access, so nothing changes until you set someone to `"cashier"`. The UI hides owner-only actions from cashiers, and the database rules enforce it either way. No single write can wipe a whole collection (`products`, `sale`, `employees`).
+
+#### Stock can go below zero
+
+A sale is never refused because recorded stock is lower than what's being sold (stock counts lag reality in small retail). The checkout shows an "oversold" warning instead, and the product's stock simply goes negative until you restock or correct it.
 
 ### Scripts
 
@@ -205,15 +204,21 @@ Coverage focuses on the logic most worth protecting from regressions: cart math 
 
 ## 📴 Offline behavior
 
-- A sale completed with no connection is saved to `localStorage` and synced automatically — one item at a time, removed from the queue only after a confirmed Firebase write — the moment the browser reconnects.
-- Product and sale data is cached locally too, so the POS still has last-known inventory to check against immediately after a reload with no connection.
-- A banner in the app shell shows offline/syncing state; it's silent otherwise.
+- "Online" means the Realtime Database connection is actually up (`.info/connected`), not just that the browser has a network — so Wi-Fi with no internet counts as offline.
+- A sale completed with no connection is saved to `localStorage` and synced automatically: on reconnect, when the app loads, and every 30 seconds while sales are waiting (there's also a **Sync Now** button).
+- If the server doesn't confirm a sale within 8 seconds, it's kept on the device too and the cashier can move on. Every sale gets its database key before the first attempt, and a retry checks that key first, so a slow write that eventually lands is never saved twice.
+- A queued sale the server refuses is set aside (it no longer blocks the sales behind it) and shown in a red banner with **Retry** / **Discard**.
+- Signing out never deletes unsynced sales; you're warned if any are waiting.
+- The open cart survives a page reload.
+- The product list (not sales history) is cached locally, so the POS still has last-known inventory immediately after a reload with no connection.
 
 ---
 
 ## 🔒 Security
 
-- **Employee PIN selection is attribution, not authentication.** It tags a sale with whoever's picked in the top bar for reporting — the PIN discourages picking the wrong name, it does not protect against a determined bad actor with access to the browser.
+- **Employee PIN selection is attribution, not authentication.** It tags a sale with whoever's picked in the top bar for reporting — the PIN discourages picking the wrong name, it does not protect against a determined bad actor with access to the browser. PINs are stored as a salted SHA-256 hash (older plain-text PINs keep working and are replaced the next time an employee is saved); a 4-digit PIN can still be brute-forced by anyone who can read the database.
+- **Security headers** (CSP, `frame-ancestors 'none'`, `Permissions-Policy`, HSTS…) are set in [`next.config.mjs`](next.config.mjs). The CSP allows your Firebase database and auth domain from the env vars. If you use a custom setup and something is blocked, set `CSP_REPORT_ONLY=true` at build time, check the browser console, and adjust.
+- **The service worker only caches this app's own successful responses** — never Firebase or other third-party traffic.
 - **Camera permission persistence is entirely the browser's job**, scoped per fixed, secure origin — deploy behind one stable HTTPS domain, or Chrome/Firefox will treat every changed address as a new site and re-prompt.
 - Found a real vulnerability? Please open a private security advisory rather than a public issue — see [SECURITY.md](SECURITY.md).
 

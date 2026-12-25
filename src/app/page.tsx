@@ -11,7 +11,7 @@ import {Button} from '@/components/ui/button';
 import {Skeleton} from '@/components/ui/skeleton';
 import {StockBadge} from '@/components/products/stock-badge';
 import {useProducts} from '@/hooks/use-products';
-import {useSales} from '@/hooks/use-sales';
+import {useRecentSales} from '@/hooks/use-sales';
 import {useFormatCurrency} from '@/hooks/use-currency';
 import {useLowStockThreshold} from '@/hooks/use-low-stock-threshold';
 import {formatDateTime, isToday} from '@/lib/utils/dates';
@@ -28,9 +28,12 @@ const TopProductsChart = dynamic(
     {ssr: false, loading: () => <Skeleton className="h-[22rem] w-full lg:h-72"/>}
 );
 
+/** Revenue chart shows 14 days; top products cover the last 30. */
+const DASHBOARD_DAYS = 30;
+
 export default function DashboardPage() {
     const {data: products, isLoading: productsLoading} = useProducts();
-    const {data: sales, isLoading: salesLoading} = useSales();
+    const {data: sales, isLoading: salesLoading} = useRecentSales(DASHBOARD_DAYS);
     const fmt = useFormatCurrency();
     const {threshold} = useLowStockThreshold();
 

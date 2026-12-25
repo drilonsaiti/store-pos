@@ -2,16 +2,17 @@
   "rules": {
     ".read": false,
     ".write": false,
-
     "staff": {
       ".read": false,
-      ".write": false
+      ".write": false,
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid"
+      }
     },
-
     "products": {
       ".read": "auth != null && root.child('staff').child(auth.uid).exists()",
-      ".write": "auth != null && root.child('staff').child(auth.uid).exists()",
       "$productId": {
+        ".write": "(auth != null && root.child('staff').child(auth.uid).exists()) && (newData.exists() || (auth != null && (root.child('staff').child(auth.uid).val() === true || root.child('staff').child(auth.uid).val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'owner')))",
         ".validate": "newData.hasChildren(['name', 'barCode', 'price', 'purchasePrice', 'quantity', 'saleUnit'])",
         "name": {
           ".validate": "newData.isString() && newData.val().length > 0"
@@ -26,13 +27,13 @@
           ".validate": "newData.isNumber() && newData.val() >= 0"
         },
         "quantity": {
-          ".validate": "newData.isNumber() && newData.val() >= 0"
+          ".validate": "newData.isNumber()"
         },
         "saleUnit": {
           ".validate": "newData.isString() && (newData.val() === 'piece' || newData.val() === 'weight')"
         },
         "weightUnit": {
-          ".validate": "newData.val() === 'kg' || newData.val() === 'g'"
+          ".validate": "newData.isString() && (newData.val() === 'kg' || newData.val() === 'g')"
         },
         "packageOption": {
           ".validate": "newData.val() === null || newData.hasChildren(['piecesPerPackage', 'packagePrice'])",
@@ -51,11 +52,10 @@
         }
       }
     },
-
     "sale": {
       ".read": "auth != null && root.child('staff').child(auth.uid).exists()",
-      ".write": "auth != null && root.child('staff').child(auth.uid).exists()",
       "$saleId": {
+        ".write": "(auth != null && root.child('staff').child(auth.uid).exists()) && (newData.exists() || (auth != null && (root.child('staff').child(auth.uid).val() === true || root.child('staff').child(auth.uid).val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'owner')))",
         "totalPrice": {
           ".validate": "newData.isNumber() && newData.val() >= 0"
         },
@@ -95,7 +95,10 @@
             }
           }
         }
-      }
+      },
+      ".indexOn": [
+        "date"
+      ]
     },
     "barcodes": {
       ".read": "auth != null && root.child('staff').child(auth.uid).exists()",
@@ -104,11 +107,10 @@
         ".validate": "newData.isString() && (!data.exists() || data.val() === newData.val())"
       }
     },
-
     "employees": {
       ".read": "auth != null && root.child('staff').child(auth.uid).exists()",
-      ".write": "auth != null && root.child('staff').child(auth.uid).exists()",
       "$employeeId": {
+        ".write": "auth != null && (root.child('staff').child(auth.uid).val() === true || root.child('staff').child(auth.uid).val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'owner')",
         "name": {
           ".validate": "newData.isString() && newData.val().length > 0"
         },
@@ -120,6 +122,9 @@
         },
         "createdAt": {
           ".validate": "newData.isString()"
+        },
+        "pinHash": {
+          ".validate": "newData.val() === null || (newData.isString() && newData.val().matches(/^[0-9a-f]{64}$/))"
         }
       }
     }

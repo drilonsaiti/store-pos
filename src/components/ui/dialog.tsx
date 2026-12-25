@@ -43,6 +43,9 @@ const DialogContent = React.forwardRef<
             ref={ref}
             className={cn(
                 "fixed left-1/2 top-1/2 z-50 grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg border bg-background p-6 shadow-lg duration-150 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+                // Long dialogs scroll inside themselves instead of pushing
+                // their buttons off small screens (or under the keyboard).
+                "max-h-[90dvh] overflow-y-auto overscroll-contain",
                 "sm:rounded-lg max-sm:bottom-0 max-sm:top-auto max-sm:left-0 max-sm:right-0 max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:max-w-full",
                 className
             )}
@@ -51,7 +54,7 @@ const DialogContent = React.forwardRef<
             {children}
 
             {!hideCloseButton && (
-                <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring">
+                <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     <X className="h-5 w-5" />
                     <span className="sr-only">Close</span>
                 </DialogPrimitive.Close>

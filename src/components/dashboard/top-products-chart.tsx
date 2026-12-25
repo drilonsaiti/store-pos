@@ -21,7 +21,7 @@ export function TopProductsChart({data}: { data: TopProductPoint[] }) {
         return (
             <Card>
                 <CardHeader>
-                    <CardTitle>Top products</CardTitle>
+                    <CardTitle>Top products (30 days)</CardTitle>
                 </CardHeader>
                 <CardContent className="pt-0 text-sm text-muted-foreground">
                     Sell a few products to see your best sellers here.
@@ -33,7 +33,7 @@ export function TopProductsChart({data}: { data: TopProductPoint[] }) {
     return (
         <Card>
             <CardHeader>
-                <CardTitle>Top products by units sold</CardTitle>
+                <CardTitle>Top products by units sold (30 days)</CardTitle>
             </CardHeader>
             <CardContent className="h-64 pt-0">
                 <ResponsiveContainer width="100%" height="100%">

@@ -20,20 +20,23 @@ export const productSchema = z
     })
     .superRefine((data, ctx) => {
         if (data.saleUnit === 'weight' && !data.weightUnit) {
-            ctx.addIssue({code: z.ZodIssueCode.custom, path: ['weightUnit'], message: 'Choose kg or g'});
+            ctx.addIssue({code: 'custom', path: ['weightUnit'], message: 'Choose kg or g'});
         }
         if (data.saleUnit === 'piece' && data.packageEnabled) {
             if (!data.piecesPerPackage || data.piecesPerPackage <= 0) {
                 ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
+                    code: 'custom',
                     path: ['piecesPerPackage'],
                     message: 'Enter pieces per package'
                 });
             }
             if (!data.packagePrice || data.packagePrice <= 0) {
-                ctx.addIssue({code: z.ZodIssueCode.custom, path: ['packagePrice'], message: 'Enter package price'});
+                ctx.addIssue({code: 'custom', path: ['packagePrice'], message: 'Enter package price'});
             }
         }
     });
 
-export type ProductFormValues = z.infer<typeof productSchema>;
+/** Validated values (numbers coerced). */
+export type ProductFormValues = z.output<typeof productSchema>;
+/** What the form fields hold before validation. */
+export type ProductFormInput = z.input<typeof productSchema>;

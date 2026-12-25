@@ -10,6 +10,8 @@ export interface SaleLineItem {
     date: string;
     mode?: CartLineMode;
     unitLabel?: string;
+    /** Package lines: pieces per package when sold (absent on older sales). */
+    piecesPerPackage?: number;
 }
 
 export interface RefundLine {
@@ -19,6 +21,7 @@ export interface RefundLine {
     price: number;
     mode?: CartLineMode;
     unitLabel?: string;
+    piecesPerPackage?: number;
 }
 
 export interface Refund {
@@ -27,6 +30,12 @@ export interface Refund {
     lines: RefundLine[];
     amount: number;
     reason?: string;
+    /** Stock changes this refund puts back, kept so they can be re-applied if
+     * the first attempt fails. */
+    stockDeltas?: {productId: string; delta: number}[];
+    /** false while the refund is recorded but its stock has not been put back
+     * yet; absent on refunds with nothing to restock (and on older refunds). */
+    stockApplied?: boolean;
 }
 
 export interface Sale {

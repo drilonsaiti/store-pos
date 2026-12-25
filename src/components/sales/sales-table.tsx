@@ -13,7 +13,8 @@ import {Badge} from '@/components/ui/badge';
 
 interface Props {
     sales: Sale[];
-    onDelete: (sale: Sale) => void;
+    /** Omit to hide the delete action (e.g. for staff who can't delete). */
+    onDelete?: ((sale: Sale) => void) | undefined;
 }
 
 export function SalesTable({sales, onDelete}: Props) {
@@ -53,14 +54,16 @@ export function SalesTable({sales, onDelete}: Props) {
                                     )}
                                 </TableCell>
                                 <TableCell className="text-right">
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        aria-label={`Delete sale #${sale.id.slice(-6).toUpperCase()}`}
-                                        onClick={() => onDelete(sale)}
-                                    >
-                                        <Trash2 className="h-4 w-4"/>
-                                    </Button>
+                                    {onDelete && (
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            aria-label={`Delete sale #${sale.id.slice(-6).toUpperCase()}`}
+                                            onClick={() => onDelete(sale)}
+                                        >
+                                            <Trash2 className="h-4 w-4"/>
+                                        </Button>
+                                    )}
                                 </TableCell>
                             </TableRow>
                         ))}
@@ -77,15 +80,17 @@ export function SalesTable({sales, onDelete}: Props) {
                             </Link>
                             <div className="flex items-center gap-2">
                                 <span className="tabular font-semibold">{fmt(sale.totalPrice)}</span>
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8"
-                                    aria-label={`Delete sale #${sale.id.slice(-6).toUpperCase()}`}
-                                    onClick={() => onDelete(sale)}
-                                >
-                                    <Trash2 className="h-4 w-4"/>
-                                </Button>
+                                {onDelete && (
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-8 w-8"
+                                        aria-label={`Delete sale #${sale.id.slice(-6).toUpperCase()}`}
+                                        onClick={() => onDelete(sale)}
+                                    >
+                                        <Trash2 className="h-4 w-4"/>
+                                    </Button>
+                                )}
                             </div>
                         </div>
                         <Link href={`/sales/${sale.id}`}
