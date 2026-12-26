@@ -142,7 +142,9 @@ describe('getDailyRevenue', () => {
         });
 
         afterEach(() => {
-            process.env.TZ = originalTz;
+            // Assigning undefined would store the text "undefined" as the zone.
+            if (originalTz === undefined) delete process.env.TZ;
+            else process.env.TZ = originalTz;
         });
 
         it('buckets a late-local-evening sale under its own local day, not the next UTC day', () => {
@@ -336,8 +338,14 @@ describe('getTopProducts', () => {
     });
 });
 describe('getTodaySummary', () => {
-    // Friday 9 January 2026, 14:30
-    const now = new Date(2026, 0, 9, 14, 30);
+    // Friday 9 January 2026, 14:30. Created right before each test, so it is
+    // always in the same time zone as the sales, even when a test above changed
+    // the zone and the system (Windows) did not switch it back.
+    let now: Date;
+    beforeEach(() => {
+        now = new Date(2026, 0, 9, 14, 30);
+    });
+
     const sale = (date: Date, totalPrice: number, overrides: Partial<Sale> = {}): Sale => ({
         id: `${date.getTime()}-${totalPrice}`,
         date: date.toISOString(),
