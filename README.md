@@ -62,7 +62,15 @@ Most small-store POS tools are either expensive SaaS subscriptions or clunky leg
 ### Platform
 - 🔐 Authentication via Firebase Auth, gating every screen.
 - 💱 **Multi-currency** — pick a currency once in Settings, every displayed amount follows it.
-- 📊 Dashboard with KPIs, a 14-day revenue chart, and a top-products chart.
+- 📊 Dashboard with today's revenue against the same weekday last week, a 14-day revenue chart, best sellers and products running low.
+- 💳 **Cash, card or pay later**, and **discounts** on a sale. Refunds give back only what was really paid.
+- 📒 **Customers with a balance**: who owes what, payments, and the full history.
+- 🧮 **Cash count** at closing: what should be in the drawer against what is.
+- 📦 **Order list** worked out from how fast each product sells, ready to send to a supplier.
+- 📈 **Profit report** for owners, with the cost price from the day each item was sold.
+- 🔎 Search works **across alphabets**: "mleko" finds "млеко", "чоколино" finds "Čokolino".
+- 🖐️ **Tap-to-add products** on the register: what it sells most, then goods sold by weight, which have no barcode.
+- 📱 Made for **phone, tablet and desktop**, in light and dark.
 - 📲 Installable PWA with offline shell caching.
 - 🌗 Dark mode, full keyboard shortcuts, and accessibility basics (skip link, live regions, reduced-motion support).
 
@@ -79,7 +87,8 @@ Most small-store POS tools are either expensive SaaS subscriptions or clunky leg
 | Forms & validation | [React Hook Form](https://react-hook-form.com/) + [Zod](https://zod.dev/) |
 | Data & auth | [Firebase Realtime Database](https://firebase.google.com/docs/database) + Firebase Authentication |
 | Barcode scanning | Native `BarcodeDetector`, [ZXing](https://github.com/zxing-js/library), [zbar-wasm](https://github.com/undecaf/zbar-wasm) |
-| Charts | [Recharts](https://recharts.org/) (lazy-loaded) |
+| Charts | Plain HTML and CSS, no chart library |
+| Type | [Golos Text](https://fonts.google.com/specimen/Golos+Text) for text, [Sofia Sans Condensed](https://fonts.google.com/specimen/Sofia+Sans+Condensed) for prices |
 | Testing | [Vitest](https://vitest.dev/) + [Testing Library](https://testing-library.com/) |
 
 ---
@@ -183,14 +192,17 @@ src/
   app/                  routes: dashboard, products, sale (POS), sales,
                          settings, reports, print views, login
   components/
-    ui/                 local button/card/input/dialog/table primitives
+    ui/                 local button/card/input/dialog/table primitives,
+                          price label, stat row
     layout/              sidebar, mobile nav, topbar, offline banner
-    pos/                  cart, checkout, held sales, quick-add,
+    pos/                  cart, product tiles, payment, held sales, quick-add,
                           weight/package picker
     scanner/              camera scanner dialog + engine switching
-    products/             table, cards, form, import dialog, restock
+    products/             table, phone list, form, import dialog, restock
     sales/                sales table, refund dialog
-    dashboard/            KPI cards, charts
+    dashboard/            revenue chart, best sellers
+    customers/            balance, customer form and picker, payments
+    reports/              cash count, report switch
     settings/             employee management, PIN entry
     auth/                 auth provider + route guard
   hooks/                 one hook per concern (products, sales, employees,
@@ -199,10 +211,12 @@ src/
   lib/
     firebase/             client.ts, products.ts, sales.ts, employees.ts,
                           product-costs.ts, pins.ts, products-live.ts,
+                          customers.ts, cash-counts.ts,
                           auth.ts — the ONLY place Firebase is ever called
     scanner/               pluggable barcode-decode engines
     utils/                  currency, dates, barcode, fuzzy search,
-                          analytics, csv, sound/vibration feedback
+                          analytics, csv, sound/vibration feedback,
+                          discount, refund, profit, order list, cash drawer
     offline/               offline sale queue, on-device query cache
     pos/                   held-sales storage
     validation/             Zod schemas

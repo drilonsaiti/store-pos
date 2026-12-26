@@ -2,18 +2,20 @@
 
 import {useMemo, useState} from 'react';
 import Link from 'next/link';
-import {Boxes, Printer, ShoppingBag, TrendingUp} from 'lucide-react';
+import {Printer} from 'lucide-react';
 import {AppShell} from '@/components/layout/app-shell';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Skeleton} from '@/components/ui/skeleton';
-import {KpiCard} from '@/components/dashboard/kpi-card';
+import {StatList} from '@/components/ui/stat-list';
+import {ReportTabs} from '@/components/reports/report-tabs';
+import {CashCountCard} from '@/components/reports/cash-count-card';
 import {useSalesOnDay} from '@/hooks/use-sales';
 import {useFormatCurrency} from '@/hooks/use-currency';
 import {buildEndOfDayReport, toDateKey} from '@/lib/utils/reports';
-import {formatDateTime, parseDateKey, startOfDay} from '@/lib/utils/dates';
+import {formatTime, parseDateKey, startOfDay} from '@/lib/utils/dates';
 import {getSaleNetTotal} from '@/lib/utils/refund';
 
 export default function EndOfDayReportPage() {
@@ -26,14 +28,15 @@ export default function EndOfDayReportPage() {
 
     return (
         <AppShell title="End of day report">
-            <div className="flex flex-col gap-6 p-4 md:p-6">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-4 p-4 md:p-6">
+                <ReportTabs/>
+                <div className="flex items-center justify-between gap-2">
                     <Input type="date" value={dateInput} onChange={(e) => setDateInput(e.target.value)}
-                           className="max-w-[180px]"/>
+                           aria-label="Day" className="tabular w-auto min-w-0"/>
                     <Button asChild variant="outline">
                         <Link href={`/print/eod-report/${toDateKey(day)}`} target="_blank">
                             <Printer className="h-4 w-4"/>
-                            Print report
+                            <span>Print<span className="hidden sm:inline"> report</span></span>
                         </Link>
                     </Button>
                 </div>
@@ -46,26 +49,36 @@ export default function EndOfDayReportPage() {
                 )}
 
                 {isLoading ? (
-                    <div className="grid grid-cols-3 gap-4">
-                        {Array.from({length: 3}).map((_, i) => (
-                            <Skeleton key={i} className="h-24 w-full"/>
-                        ))}
-                    </div>
+                    <Skeleton className="h-24 w-full"/>
                 ) : (
-                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-                        <KpiCard label="Revenue" value={fmt(report.totalRevenue)} icon={TrendingUp}/>
-                        <KpiCard label="Sales" value={String(report.salesCount)} icon={ShoppingBag}/>
-                        <KpiCard label="Items sold" value={String(report.totalQuantity)} icon={Boxes}/>
-                    </div>
+                    <>
+                        <StatList
+                            stats={[
+                                {label: 'Revenue', value: fmt(report.totalRevenue)},
+                                {label: 'Sales', value: String(report.salesCount)},
+                                {label: 'Items sold', value: report.totalQuantity.toLocaleString('en-IE')},
+                            ]}
+                        />
+                        <StatList
+                            stats={[
+                                {label: 'Cash', value: fmt(report.byMethod.cash)},
+                                {label: 'Card', value: fmt(report.byMethod.card)},
+                                {label: 'Pay later', value: fmt(report.byMethod.later)},
+                                {label: 'Discounts given', value: fmt(report.totalDiscount)},
+                            ]}
+                        />
+                    </>
                 )}
 
-                <Card>
+                <CashCountCard key={dateInput} day={day} sales={isError ? undefined : sales}/>
+
+                <Card className="overflow-hidden">
                     <CardHeader>
                         <CardTitle>By employee</CardTitle>
                     </CardHeader>
-                    <CardContent className="pt-0">
+                    <CardContent className="px-1 pb-2 sm:px-1 sm:pb-2">
                         {report.byEmployee.length === 0 && !isLoading && (
-                            <p className="text-sm text-muted-foreground">No sales on this date.</p>
+                            <p className="px-3 pb-2 text-sm text-muted-foreground sm:px-4">No sales on this date.</p>
                         )}
                         {report.byEmployee.length > 0 && (
                             <Table>
@@ -73,7 +86,8 @@ export default function EndOfDayReportPage() {
                                     <TableRow>
                                         <TableHead>Employee</TableHead>
                                         <TableHead className="text-right">Sales</TableHead>
-                                        <TableHead className="text-right">Items</TableHead>
+                                        <TableHead className="hidden text-right min-[420px]:table-cell">Items</TableHead>
+                                        <TableHead className="hidden text-right sm:table-cell">Discounts</TableHead>
                                         <TableHead className="text-right">Revenue</TableHead>
                                     </TableRow>
                                 </TableHeader>
@@ -82,9 +96,12 @@ export default function EndOfDayReportPage() {
                                         <TableRow key={line.employeeId}>
                                             <TableCell className="font-medium">{line.employeeName}</TableCell>
                                             <TableCell className="tabular text-right">{line.salesCount}</TableCell>
-                                            <TableCell className="tabular text-right">{line.totalQuantity}</TableCell>
+                                            <TableCell className="tabular hidden text-right min-[420px]:table-cell">{line.totalQuantity}</TableCell>
+                                            <TableCell className="tabular hidden whitespace-nowrap text-right text-muted-foreground sm:table-cell">
+                                                {line.totalDiscount > 0 ? fmt(line.totalDiscount) : '—'}
+                                            </TableCell>
                                             <TableCell
-                                                className="tabular text-right font-medium">{fmt(line.totalRevenue)}</TableCell>
+                                                className="tabular whitespace-nowrap text-right font-semibold">{fmt(line.totalRevenue)}</TableCell>
                                         </TableRow>
                                     ))}
                                 </TableBody>
@@ -93,13 +110,13 @@ export default function EndOfDayReportPage() {
                     </CardContent>
                 </Card>
 
-                <Card>
+                <Card className="overflow-hidden">
                     <CardHeader>
                         <CardTitle>Transactions</CardTitle>
                     </CardHeader>
-                    <CardContent className="pt-0">
+                    <CardContent className="px-1 pb-2 sm:px-1 sm:pb-2">
                         {report.sales.length === 0 && !isLoading && (
-                            <p className="text-sm text-muted-foreground">No sales on this date.</p>
+                            <p className="px-3 pb-2 text-sm text-muted-foreground sm:px-4">No sales on this date.</p>
                         )}
                         {report.sales.length > 0 && (
                             <Table>
@@ -115,14 +132,14 @@ export default function EndOfDayReportPage() {
                                     {report.sales.map((sale) => (
                                         <TableRow key={sale.id}>
                                             <TableCell className="font-medium">
-                                                <Link href={`/sales/${sale.id}`} className="hover:underline">
+                                                <Link href={`/sales/${sale.id}`} className="-my-2.5 inline-flex min-h-11 items-center hover:underline">
                                                     #{sale.id.slice(-6).toUpperCase()}
                                                 </Link>
                                             </TableCell>
-                                            <TableCell>{formatDateTime(sale.date)}</TableCell>
+                                            <TableCell className="tabular">{formatTime(sale.date)}</TableCell>
                                             <TableCell>{sale.employeeName ?? 'Unassigned'}</TableCell>
                                             <TableCell
-                                                className="tabular text-right font-medium">{fmt(getSaleNetTotal(sale))}</TableCell>
+                                                className="tabular whitespace-nowrap text-right font-semibold">{fmt(getSaleNetTotal(sale))}</TableCell>
                                         </TableRow>
                                     ))}
                                 </TableBody>

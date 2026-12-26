@@ -5,11 +5,9 @@ import {Button} from '@/components/ui/button';
 export default function NotFound() {
     return (
         <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-secondary">
-                <PackageSearch className="h-6 w-6 text-muted-foreground"/>
-            </div>
+            <PackageSearch className="h-9 w-9 text-muted-foreground" strokeWidth={1.5} aria-hidden="true"/>
             <div>
-                <p className="font-medium">Page not found</p>
+                <h1 className="text-lg font-semibold">Page not found</h1>
                 <p className="mt-1 max-w-xs text-sm text-muted-foreground">
                     That page doesn&apos;t exist or may have moved.
                 </p>

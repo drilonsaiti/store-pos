@@ -7,8 +7,14 @@ const config: Config = {
         container: {center: true, padding: '1rem', screens: {'2xl': '1400px'}},
         extend: {
             fontFamily: {
-                sans: ['var(--font-inter)', 'system-ui', 'sans-serif'],
-                mono: ['var(--font-mono)', 'ui-monospace', 'monospace'],
+                sans: ['var(--font-sans)', 'system-ui', 'sans-serif'],
+                price: ['var(--font-price)', 'system-ui', 'sans-serif'],
+            },
+            // The two smallest sizes are a little larger than Tailwind's: a
+            // register is read at arm's length.
+            fontSize: {
+                xs: ['0.8125rem', {lineHeight: '1.125rem'}],
+                sm: ['0.90625rem', {lineHeight: '1.3125rem'}],
             },
             colors: {
                 border: 'hsl(var(--border))',
@@ -48,6 +54,11 @@ const config: Config = {
                     DEFAULT: 'hsl(var(--card))',
                     foreground: 'hsl(var(--card-foreground))',
                 },
+                tag: {
+                    DEFAULT: 'hsl(var(--tag))',
+                    foreground: 'hsl(var(--tag-foreground))',
+                },
+                chart: 'hsl(var(--chart))',
                 popover: {
                     DEFAULT: 'hsl(var(--popover))',
                     foreground: 'hsl(var(--popover-foreground))',
@@ -55,8 +66,8 @@ const config: Config = {
             },
             borderRadius: {
                 lg: 'var(--radius)',
-                md: 'calc(var(--radius) - 2px)',
-                sm: 'calc(var(--radius) - 4px)',
+                md: 'calc(var(--radius) - 3px)',
+                sm: 'calc(var(--radius) - 5px)',
             },
             keyframes: {
                 'scan-line': {

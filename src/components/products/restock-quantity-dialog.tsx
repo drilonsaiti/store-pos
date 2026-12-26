@@ -54,7 +54,10 @@ export function RestockQuantityDialog({product, onOpenChange, onConfirm}: Props)
                         type="number"
                         step={isWeight ? '0.01' : '1'}
                         min="0"
+                        inputMode={isWeight ? 'decimal' : 'numeric'}
                         autoFocus
+                        // The box starts at 1; typing should replace it, not add to it.
+                        onFocus={(e) => e.target.select()}
                         value={amount}
                         onChange={(e) => setAmount(e.target.value)}
                         onKeyDown={(e) => {
@@ -66,13 +69,12 @@ export function RestockQuantityDialog({product, onOpenChange, onConfirm}: Props)
                 </div>
 
                 {!isWeight && (
-                    <div className="flex flex-wrap gap-2">
+                    <div className="grid grid-cols-4 gap-2">
                         {QUICK_PIECE_AMOUNTS.map((n) => (
                             <Button
                                 key={n}
                                 type="button"
                                 variant="outline"
-                                size="sm"
                                 onClick={() => setAmount(String(n))}
                             >
                                 +{n}
@@ -105,4 +107,3 @@ export function RestockQuantityDialog({product, onOpenChange, onConfirm}: Props)
         </Dialog>
     );
 }
-

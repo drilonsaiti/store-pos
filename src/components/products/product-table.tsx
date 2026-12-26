@@ -24,31 +24,31 @@ export function ProductTable({products, onDelete, costOf}: Props) {
     };
 
     return (
-        <div className="hidden rounded-lg border md:block">
+        <div className="hidden overflow-hidden rounded-lg border bg-card md:block">
             <Table>
                 <TableHeader>
                     <TableRow>
                         <TableHead>Product</TableHead>
-                        <TableHead>Barcode</TableHead>
+                        <TableHead className="hidden lg:table-cell">Barcode</TableHead>
                         <TableHead className="text-right">Selling price</TableHead>
-                        {costOf && <TableHead className="text-right">Purchase price</TableHead>}
+                        {costOf && <TableHead className="hidden text-right lg:table-cell">Purchase price</TableHead>}
                         <TableHead className="text-right">Stock</TableHead>
                         <TableHead>Status</TableHead>
-                        <TableHead className="text-right">Actions</TableHead>
+                        <TableHead><span className="sr-only">Actions</span></TableHead>
                     </TableRow>
                 </TableHeader>
                 <TableBody>
                     {products.map((product) => (
                         <TableRow key={product.id}>
-                            <TableCell className="font-medium">
-                                <Link href={`/products/${product.id}`} className="hover:underline">
+                            <TableCell className="min-w-40 font-medium">
+                                <Link href={`/products/${product.id}`} className="-my-2.5 inline-flex min-h-11 items-center hover:underline">
                                     {product.name}
                                 </Link>
                             </TableCell>
-                            <TableCell className="tabular text-muted-foreground">{product.barCode}</TableCell>
-                            <TableCell className="tabular text-right">{fmt(product.price)}</TableCell>
+                            <TableCell className="tabular hidden text-muted-foreground lg:table-cell">{product.barCode}</TableCell>
+                            <TableCell className="tabular whitespace-nowrap text-right font-semibold">{fmt(product.price)}</TableCell>
                             {costOf && (
-                                <TableCell className="tabular text-right text-muted-foreground">
+                                <TableCell className="tabular hidden whitespace-nowrap text-right text-muted-foreground lg:table-cell">
                                     {costLabel(product)}
                                 </TableCell>
                             )}
@@ -56,8 +56,8 @@ export function ProductTable({products, onDelete, costOf}: Props) {
                             <TableCell>
                                 <StockBadge quantity={product.quantity}/>
                             </TableCell>
-                            <TableCell className="text-right">
-                                <div className="flex justify-end gap-1">
+                            <TableCell className="py-1 text-right">
+                                <div className="flex justify-end text-muted-foreground">
                                     <Button variant="ghost" size="icon" asChild aria-label={`Edit ${product.name}`}>
                                         <Link href={`/products/${product.id}/edit`}>
                                             <Pencil className="h-4 w-4"/>

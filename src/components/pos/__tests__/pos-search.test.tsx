@@ -72,3 +72,22 @@ describe('POS search box — keyboard', () => {
         expect(useCartStore.getState().items.map((i) => i.productId)).toEqual(['p1']);
     });
 });
+
+describe('POS quick products', () => {
+    it('adds a product with one tap', () => {
+        renderPos();
+        fireEvent.click(screen.getByRole('button', {name: /^Milk 2L/}));
+        fireEvent.click(screen.getByRole('button', {name: /^Milk 2L/}));
+        expect(useCartStore.getState().items).toMatchObject([{productId: 'p2', quantity: 2}]);
+    });
+});
+
+describe('POS total', () => {
+    it('can only take payment once something is in the sale', () => {
+        renderPos();
+        const pay = screen.getByRole('button', {name: /Take payment/}) as HTMLButtonElement;
+        expect(pay.disabled).toBe(true);
+        fireEvent.click(screen.getByRole('button', {name: /^Milk 1L/}));
+        expect(pay.disabled).toBe(false);
+    });
+});

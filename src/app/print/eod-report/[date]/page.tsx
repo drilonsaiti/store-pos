@@ -55,6 +55,21 @@ export default function EndOfDayReportPrintPage() {
                             <span>Revenue</span>
                             <span>{formatCurrency(report.totalRevenue, currency)}</span>
                         </div>
+                        {(
+                            [
+                                ['Cash', report.byMethod.cash],
+                                ['Card', report.byMethod.card],
+                                ['Pay later', report.byMethod.later],
+                                ['Discounts given', report.totalDiscount],
+                            ] as const
+                        ).map(([label, amount]) =>
+                            amount !== 0 ? (
+                                <div key={label} className="mb-1 flex justify-between">
+                                    <span>{label}</span>
+                                    <span className="tabular">{formatCurrency(amount, currency)}</span>
+                                </div>
+                            ) : null
+                        )}
                         <div className="my-2 border-t border-dashed border-black"/>
                         <p className="mb-1 font-bold">By employee</p>
                         {report.byEmployee.length === 0 && <p>No sales.</p>}

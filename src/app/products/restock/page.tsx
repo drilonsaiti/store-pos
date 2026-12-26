@@ -3,9 +3,8 @@
 import {useCallback, useMemo, useState} from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import {ScanLine, Undo2, PackageCheck} from 'lucide-react';
+import {PackageCheck, ScanLine, Search, Undo2} from 'lucide-react';
 import {AppShell} from '@/components/layout/app-shell';
-import {Card, CardContent} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Skeleton} from '@/components/ui/skeleton';
@@ -24,7 +23,7 @@ import {
 } from '@/lib/utils/barcode';
 import {searchProducts} from '@/lib/utils/search';
 import {playScanSuccess, playScanError} from '@/lib/utils/feedback';
-import {formatDateTime} from '@/lib/utils/dates';
+import {formatTime} from '@/lib/utils/dates';
 import type {Product} from '@/types/product';
 
 const BarcodeScanner = dynamic(
@@ -164,16 +163,19 @@ export default function RestockPage() {
 
     return (
         <AppShell title="Add inventory">
-            <div className="p-4 md:p-6">
-                <p className="mb-4 text-sm text-muted-foreground">
-                    Scan or search a product, enter how many (or how much)
-                    arrived, and it&apos;s added on top of the current stock —
-                    nothing here overwrites existing quantity.
+            <div className="mx-auto max-w-4xl p-4 md:p-6">
+                <p className="mb-4 max-w-prose text-sm text-muted-foreground">
+                    Scan or search for a product and enter how much arrived. It is
+                    added to the stock you already have.
                 </p>
 
-                <Card className="mb-4 p-3 sm:p-4">
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                        <div className="relative flex-1">
+                <div className="mb-4">
+                    <div className="flex gap-2">
+                        <div className="relative min-w-0 flex-1">
+                            <Search
+                                className="pointer-events-none absolute left-3.5 top-6 z-10 h-5 w-5 -translate-y-1/2 text-muted-foreground"
+                                aria-hidden="true"
+                            />
                             <Input
                                 autoFocus
                                 value={inputValue}
@@ -183,28 +185,26 @@ export default function RestockPage() {
                                         handleManualSubmit();
                                     }
                                 }}
-                                placeholder="Scan or search product / barcode"
-                                className="h-12 text-base"
+                                placeholder="Scan or search products…"
+                                className="h-12 pl-11 text-base md:text-base"
                                 aria-label="Scan or search product to restock"
                             />
 
                             {suggestions.length > 0 && (
-                                <div className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-md border bg-popover shadow-md">
+                                <div className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-lg border bg-popover shadow-lg">
                                     {suggestions.map((p) => (
                                         <button
                                             key={p.id}
                                             type="button"
                                             onClick={() => openForProduct(p)}
-                                            className="flex min-h-11 w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-secondary"
+                                            className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm hover:bg-secondary"
                                         >
-                                            <span>
-                                                {p.name}{' '}
-                                                <span className="tabular text-muted-foreground">
-                                                    · {p.barCode}
-                                                </span>
+                                            <span className="min-w-0">
+                                                <span className="block truncate font-medium">{p.name}</span>
+                                                <span className="tabular block text-xs text-muted-foreground">{p.barCode}</span>
                                             </span>
 
-                                            <span className="tabular text-muted-foreground">
+                                            <span className="tabular shrink-0 text-muted-foreground">
                                                 {p.quantity} in stock
                                             </span>
                                         </button>
@@ -215,69 +215,66 @@ export default function RestockPage() {
 
                         <Button
                             size="lg"
-                            className="h-12 shrink-0"
+                            className="shrink-0 px-3.5 sm:px-5"
+                            aria-label="Scan barcode with the camera"
                             onClick={openScanner}
                         >
                             <ScanLine className="h-5 w-5" />
-                            Scan barcode
+                            <span className="hidden sm:inline">Scan</span>
                         </Button>
                     </div>
-                </Card>
+                </div>
 
                 {notFoundCode && (
-                    <Card className="mb-4 border-warning/40 bg-warning/5">
-                        <CardContent className="flex flex-col items-center gap-3 py-6 text-center">
-                            <p className="font-medium">Barcode not found</p>
-
-                            <p className="tabular text-sm text-muted-foreground">
-                                {notFoundCode}
-                            </p>
-
-                            <Button asChild size="sm">
-                                <Link
-                                    href={`/products/new?barcode=${encodeURIComponent(
-        notFoundCode,
-    )}`}
-                                >
-                                    Create product
-                                </Link>
-                            </Button>
-                        </CardContent>
-                    </Card>
+                    <div role="alert" className="mb-4 rounded-lg border border-warning/40 bg-card p-4">
+                        <p className="font-semibold">No product with this barcode</p>
+                        <p className="tabular mt-1 break-all text-sm text-muted-foreground">
+                            {notFoundCode}
+                        </p>
+                        <Button asChild className="mt-3">
+                            <Link href={`/products/new?barcode=${encodeURIComponent(notFoundCode)}`}>
+                                Add product
+                            </Link>
+                        </Button>
+                    </div>
                 )}
 
-                <h2 className="mb-2 text-sm font-medium text-muted-foreground">
-                    This session
+                <h2 className="mb-2 font-semibold">
+                    Added just now
                 </h2>
 
                 {log.length === 0 ? (
                     <EmptyState
+                        className="rounded-lg border bg-card"
                         icon={PackageCheck}
                         title="Nothing added yet"
-                        description="Items you restock will show up here."
+                        description="Products you restock appear here, and you can undo them."
                     />
                 ) : (
-                    <div className="flex flex-col gap-2">
+                    <ul className="divide-y rounded-lg border bg-card">
                         {log.map((entry) => (
-                            <Card
+                            <li
                                 key={entry.key}
-                                className={`p-3 ${
-    entry.undone ? 'opacity-50' : ''
-}`}
+                                className={`py-2.5 pl-4 pr-2 ${entry.undone ? 'text-muted-foreground' : ''}`}
                             >
                                 <div className="flex items-center justify-between gap-3">
                                     <div className="min-w-0 flex-1">
-                                        <p className="truncate text-sm font-medium">
+                                        <p className={`break-words font-medium ${entry.undone ? 'line-through' : ''}`}>
                                             {entry.name}
                                         </p>
 
-                                        <p className="tabular text-xs text-muted-foreground">
-                                            {formatDateTime(entry.at)} · +
-                                            {entry.added} {entry.unit} · now{' '}
-                                            {entry.newTotal} {entry.unit}
-                                            {entry.undone && ' · undone'}
+                                        <p className="tabular text-sm text-muted-foreground">
+                                            {entry.undone
+                                                ? 'Undone'
+                                                : `${entry.newTotal} ${entry.unit} in stock now, ${formatTime(entry.at)}`}
                                         </p>
                                     </div>
+
+                                    {!entry.undone && (
+                                        <span className="tabular shrink-0 font-semibold text-success">
+                                            +{entry.added} {entry.unit}
+                                        </span>
+                                    )}
 
                                     {!entry.undone && (
                                         <Button
@@ -290,9 +287,9 @@ export default function RestockPage() {
                                         </Button>
                                     )}
                                 </div>
-                            </Card>
+                            </li>
                         ))}
-                    </div>
+                    </ul>
                 )}
             </div>
 

@@ -1,11 +1,14 @@
 import type {Metadata, Viewport} from 'next';
-import {Inter, JetBrains_Mono} from 'next/font/google';
+import {Golos_Text, Sofia_Sans_Condensed} from 'next/font/google';
 import {Providers} from '@/components/providers';
 import {RegisterServiceWorker} from '@/components/pwa/register-service-worker';
 import './globals.css';
 
-const inter = Inter({subsets: ['latin'], variable: '--font-inter', display: 'swap'});
-const mono = JetBrains_Mono({subsets: ['latin'], variable: '--font-mono', display: 'swap'});
+// Golos Text covers Albanian and Macedonian in one design. Sofia Sans is only
+// for prices: its Cyrillic uses Bulgarian letter shapes, which look wrong in
+// Macedonian. `subsets` picks what loads first; the rest loads when needed.
+const sans = Golos_Text({subsets: ['latin', 'cyrillic'], variable: '--font-sans', display: 'swap'});
+const price = Sofia_Sans_Condensed({subsets: ['latin'], variable: '--font-price', display: 'swap'});
 
 export const metadata: Metadata = {
     title: {
@@ -25,15 +28,15 @@ export const viewport: Viewport = {
     // use 16px text on mobile, so iOS doesn't auto-zoom on focus anyway.
     viewportFit: 'cover',
     themeColor: [
-        {media: '(prefers-color-scheme: light)', color: '#f7f8fa'},
-        {media: '(prefers-color-scheme: dark)', color: '#14161c'},
+        {media: '(prefers-color-scheme: light)', color: '#f4f6f5'},
+        {media: '(prefers-color-scheme: dark)', color: '#0f1413'},
     ],
 };
 
 export default function RootLayout({children}: { children: React.ReactNode }) {
     return (
         <html lang="en" suppressHydrationWarning>
-        <body className={`${inter.variable} ${mono.variable} font-sans antialiased`}>
+        <body className={`${sans.variable} ${price.variable} font-sans antialiased`}>
         <Providers>{children}</Providers>
         <RegisterServiceWorker/>
         </body>

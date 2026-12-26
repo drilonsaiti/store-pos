@@ -3,7 +3,7 @@ import {PosScreen} from '@/components/pos/pos-screen';
 
 export default function SalePage() {
     return (
-        <AppShell title="New Sale">
+        <AppShell title="New sale" fitScreen>
             <PosScreen/>
         </AppShell>
     );

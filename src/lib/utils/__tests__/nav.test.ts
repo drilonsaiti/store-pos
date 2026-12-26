@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {isNavItemActive} from "../../nav";
+import {isNavItemActive, MOBILE_MORE_ITEMS, MOBILE_NAV_ITEMS, NAV_ITEMS} from "../../nav";
 
 describe('isNavItemActive', () => {
     it('matches the dashboard route only on exact "/"', () => {
@@ -19,5 +19,12 @@ describe('isNavItemActive', () => {
 
     it('does not match an unrelated route sharing no path boundary', () => {
         expect(isNavItemActive('/productsomethingelse', '/products')).toBe(false);
+    });
+});
+
+describe('phone menu', () => {
+    it('reaches every page the desktop menu does', () => {
+        const onPhone = [...MOBILE_NAV_ITEMS, ...MOBILE_MORE_ITEMS].map((item) => item.href);
+        for (const {href} of NAV_ITEMS) expect(onPhone).toContain(href);
     });
 });

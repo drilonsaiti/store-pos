@@ -20,7 +20,7 @@ export function OfflineBanner() {
             {(!isOnline || pendingCount > 0) && (
                 <div
                     className={`flex flex-wrap items-center justify-center gap-2 px-4 py-2 text-sm font-medium ${
-                        !isOnline ? 'bg-warning/15 text-warning' : 'bg-accent text-accent-foreground'
+                        !isOnline ? 'bg-warning/10 text-warning' : 'bg-accent text-accent-foreground'
                     }`}
                     role="status"
                     aria-live="polite"

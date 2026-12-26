@@ -74,3 +74,38 @@ export function getTopProducts(sales: Sale[], limit = 5): TopProductPoint[] {
         .sort((a, b) => b.quantity - a.quantity)
         .slice(0, limit);
 }
+
+export interface TodaySummary {
+    revenue: number;
+    salesCount: number;
+    /** 0 while there are no sales yet. */
+    averageSale: number;
+    /** Revenue on the same weekday last week, up to the same time of day, so a
+     * half-finished day isn't measured against a full one. */
+    lastWeekRevenue: number;
+}
+
+export function getTodaySummary(sales: Sale[], now = new Date()): TodaySummary {
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const lastWeekNow = new Date(now);
+    lastWeekNow.setDate(lastWeekNow.getDate() - 7);
+    const lastWeekMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7).getTime();
+
+    const revenueBetween = (from: number, to: number) =>
+        sales
+            .filter((sale) => {
+                const at = new Date(sale.date).getTime();
+                return at >= from && at <= to;
+            })
+            .map(getSaleNetTotal);
+    const sum = (totals: number[]) => Math.round(totals.reduce((a, b) => a + b, 0) * 100) / 100;
+
+    const today = revenueBetween(midnight, now.getTime());
+    const revenue = sum(today);
+    return {
+        revenue,
+        salesCount: today.length,
+        averageSale: today.length > 0 ? Math.round((revenue / today.length) * 100) / 100 : 0,
+        lastWeekRevenue: sum(revenueBetween(lastWeekMidnight, lastWeekNow.getTime())),
+    };
+}

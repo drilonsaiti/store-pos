@@ -13,6 +13,7 @@ import {
 } from '@/lib/offline/sale-queue';
 import * as salesApi from '@/lib/firebase/sales';
 import {useOnlineStatus} from './use-online-status';
+import {CUSTOMERS_KEY} from './query-keys';
 import {toast} from 'sonner';
 
 export type SyncStatus = 'idle' | 'syncing';
@@ -125,6 +126,7 @@ export function useOfflineSaleQueue({autoSync = false}: Options = {}) {
             if (syncedCount > 0) {
                 queryClient.invalidateQueries({queryKey: ['sales']});
                 queryClient.invalidateQueries({queryKey: ['products']});
+                queryClient.invalidateQueries({queryKey: CUSTOMERS_KEY});
                 toast.success(`Synced ${syncedCount} offline sale${syncedCount === 1 ? '' : 's'}`);
             }
             if (rejectedCount > 0) {

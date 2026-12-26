@@ -3,7 +3,7 @@
 // Deliberately not a full offline-first cache — Firebase reads/writes still need
 // a real connection; the offline sale queue (src/lib/offline/sale-queue.ts)
 // covers the POS itself while offline.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const PAGE_CACHE = `store-console-shell-${VERSION}`;
 // Build files have a hash in their name, so a cached copy is never out of date.
 const STATIC_CACHE = `store-console-shell-static-${VERSION}`;

@@ -1,29 +1,21 @@
 'use client';
 
-import {useSyncExternalStore, useState} from 'react';
-import {useTheme} from 'next-themes';
-import {useEffect} from 'react';
-import {AppShell} from '@/components/layout/app-shell';
-import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
-import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {Label} from '@/components/ui/label';
-import {Badge} from '@/components/ui/badge';
-import {cn} from '@/lib/utils/cn';
-import {useLowStockThreshold} from '@/hooks/use-low-stock-threshold';
-import {useCurrency} from '@/hooks/use-currency';
-import {SUPPORTED_CURRENCIES} from '@/lib/utils/currency';
-import {useCameraPermission} from '@/hooks/use-camera-permission';
+import {useState, useSyncExternalStore} from 'react';
 import Link from 'next/link';
-import {FileBarChart, UsersRound} from 'lucide-react';
+import {useTheme} from 'next-themes';
+import {ChevronRight, FileBarChart, UsersRound} from 'lucide-react';
+import {AppShell} from '@/components/layout/app-shell';
+import {ProtectDataCard} from '@/components/settings/protect-data-card';
+import {Badge} from '@/components/ui/badge';
+import {Button} from '@/components/ui/button';
+import {Choice} from '@/components/ui/choice';
+import {Input} from '@/components/ui/input';
+import {useCameraPermission} from '@/hooks/use-camera-permission';
+import {useCurrency} from '@/hooks/use-currency';
+import {useLowStockThreshold} from '@/hooks/use-low-stock-threshold';
 import {useScannerEnginePreference} from '@/hooks/use-scanner-engine-preference';
 import {SCANNER_ENGINE_OPTIONS} from '@/lib/scanner/registry';
-import {ProtectDataCard} from '@/components/settings/protect-data-card';
+import {SUPPORTED_CURRENCIES} from '@/lib/utils/currency';
 
 const THEMES = [
     {value: 'light', label: 'Light'},
@@ -31,240 +23,146 @@ const THEMES = [
     {value: 'system', label: 'System'},
 ] as const;
 
-const CAMERA_STATUS_LABEL: Record<string, string> = {
-    granted: 'Granted — camera scanning will not ask again on this device',
-    denied: 'Blocked — re-enable camera access for this site in browser settings',
-    prompt: 'Not yet granted — you will be asked the first time you scan',
-    unknown:
-        'Cannot be checked on this browser — Safari does not support querying it in advance',
+const CAMERA_STATUS: Record<string, {label: string; help: string; variant: 'success' | 'destructive' | 'secondary'}> = {
+    granted: {label: 'Allowed', help: 'Scanning with the camera won’t ask again on this device.', variant: 'success'},
+    denied: {label: 'Blocked', help: 'Allow the camera for this site in the browser’s settings.', variant: 'destructive'},
+    prompt: {label: 'Not asked yet', help: 'The browser asks the first time you scan.', variant: 'secondary'},
+    unknown: {label: 'Unknown', help: 'This browser, usually Safari, doesn’t say in advance.', variant: 'secondary'},
 };
 
 export default function SettingsPage() {
     const {theme, setTheme} = useTheme();
-
     const mounted = useSyncExternalStore(
         () => () => {},
         () => true,
         () => false,
     );
-
     const {threshold, setThreshold} = useLowStockThreshold();
-
     const [draft, setDraft] = useState(() => String(threshold));
-
-
     const {currency, setCurrency} = useCurrency();
     const cameraPermission = useCameraPermission();
-    const {
-        engine: scannerEngine,
-        setEngine: setScannerEngine,
-    } = useScannerEnginePreference();
+    const camera = CAMERA_STATUS[cameraPermission];
+    const {engine: scannerEngine, setEngine: setScannerEngine} = useScannerEnginePreference();
 
     return (
         <AppShell title="Settings">
-            <div className="flex flex-col gap-6 p-4 md:p-6">
+            <div className="mx-auto flex max-w-4xl flex-col gap-4 p-4 md:p-6">
                 <ProtectDataCard/>
 
-                <Card className="max-w-md">
-                    <CardHeader>
-                        <CardTitle>Appearance</CardTitle>
-                    </CardHeader>
+                <nav aria-label="Store" className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2">
+                    <SettingsLink href="/settings/employees" icon={UsersRound} title="Employees"
+                                  description="Who can be picked as cashier, and their PINs"/>
+                    <SettingsLink href="/reports/end-of-day" icon={FileBarChart} title="End of day report"
+                                  description="Revenue and sales per employee for a day"/>
+                </nav>
 
-                    <CardContent className="flex gap-2 pt-0">
-                        {THEMES.map((t) => (
-                            <Button
-                                key={t.value}
-                                variant="outline"
-                                className={cn(
-                                    'flex-1',
-                                    mounted &&
-                                        theme === t.value &&
-                                        'border-primary text-primary'
-                                )}
-                                onClick={() => setTheme(t.value)}
-                            >
-                                {t.label}
-                            </Button>
-                        ))}
-                    </CardContent>
-                </Card>
+                <div className="divide-y rounded-lg border bg-card">
+                    <Setting title="Appearance" description="For this device only.">
+                        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Appearance">
+                            {THEMES.map((t) => (
+                                <Choice key={t.value} name="theme" value={t.value} className="px-2"
+                                        checked={mounted && theme === t.value} onChange={() => setTheme(t.value)}>
+                                    {t.label}
+                                </Choice>
+                            ))}
+                        </div>
+                    </Setting>
 
-                <Card className="max-w-md">
-                    <CardHeader>
-                        <CardTitle>Currency</CardTitle>
-                    </CardHeader>
+                    <Setting title="Currency" description="Changes how prices are shown. It doesn’t convert them.">
+                        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Currency">
+                            {SUPPORTED_CURRENCIES.map((code) => (
+                                <Choice key={code} name="currency" value={code} className="px-2"
+                                        checked={currency === code} onChange={() => setCurrency(code)}>
+                                    {code}
+                                </Choice>
+                            ))}
+                        </div>
+                    </Setting>
 
-                    <CardContent className="flex flex-wrap gap-2 pt-0">
-                        {SUPPORTED_CURRENCIES.map((code) => (
-                            <Button
-                                key={code}
-                                variant="outline"
-                                className={cn(
-                                    currency === code &&
-                                        'border-primary text-primary'
-                                )}
-                                onClick={() => setCurrency(code)}
-                            >
-                                {code}
-                            </Button>
-                        ))}
-                    </CardContent>
-                </Card>
-
-                <Card className="max-w-md">
-                    <CardHeader>
-                        <CardTitle>Inventory</CardTitle>
-                    </CardHeader>
-
-                    <CardContent className="flex flex-col gap-2 pt-0">
-                        <Label htmlFor="low-stock-threshold">
-                            Low-stock threshold (units)
-                        </Label>
-
-                        <div className="flex gap-2">
+                    <Setting
+                        title="Low stock"
+                        description="Products with this many units or fewer are marked as low stock."
+                    >
+                        <form
+                            className="flex gap-2"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                if (draft.trim() !== '') setThreshold(Number(draft));
+                            }}
+                        >
                             <Input
-                                id="low-stock-threshold"
                                 type="number"
+                                inputMode="numeric"
                                 min={0}
                                 step={1}
                                 value={draft}
                                 onChange={(e) => setDraft(e.target.value)}
-                                className="max-w-[120px]"
+                                aria-label="Low stock limit, in units"
+                                className="tabular max-w-28"
                             />
-
-                            <Button
-                                variant="outline"
-                                onClick={() =>
-                                    setThreshold(Number(draft))
-                                }
-                                disabled={
-                                    Number(draft) === threshold ||
-                                    draft.trim() === ''
-                                }
-                            >
+                            <Button type="submit" variant="outline"
+                                    disabled={Number(draft) === threshold || draft.trim() === ''}>
                                 Save
                             </Button>
+                        </form>
+                    </Setting>
+
+                    <Setting
+                        title="Camera"
+                        description="The browser remembers this per web address, so always open the store at the same one."
+                    >
+                        <p className="text-sm">
+                            {camera && <Badge variant={camera.variant} className="mr-2">{camera.label}</Badge>}
+                            {camera?.help}
+                        </p>
+                    </Setting>
+
+                    <Setting
+                        title="Barcode reader"
+                        description="Try another one if the camera often misses the barcodes on your products."
+                    >
+                        <div className="flex flex-col gap-2" role="radiogroup" aria-label="Barcode reader">
+                            {SCANNER_ENGINE_OPTIONS.map((opt) => (
+                                <Choice key={opt.id} name="scanner-engine" value={opt.id}
+                                        className="h-auto min-h-11 justify-start py-2 text-left"
+                                        checked={scannerEngine === opt.id} onChange={() => setScannerEngine(opt.id)}>
+                                    {opt.label}
+                                </Choice>
+                            ))}
                         </div>
-
-                        <p className="text-xs text-muted-foreground">
-                            Products at or below this quantity show as
-                            &quot;Low stock&quot; across Products, the POS,
-                            and the dashboard.
-                        </p>
-                    </CardContent>
-                </Card>
-
-                <Card className="max-w-md">
-                    <CardHeader>
-                        <CardTitle>Camera access</CardTitle>
-                    </CardHeader>
-
-                    <CardContent className="flex flex-col gap-2 pt-0">
-                        <div className="flex items-center gap-2">
-                            <Badge
-                                variant={
-                                    cameraPermission === 'granted'
-                                        ? 'success'
-                                        : cameraPermission === 'denied'
-                                          ? 'destructive'
-                                          : 'secondary'
-                                }
-                            >
-                                {cameraPermission}
-                            </Badge>
-
-                            <span className="text-sm text-muted-foreground">
-                                {CAMERA_STATUS_LABEL[cameraPermission]}
-                            </span>
-                        </div>
-
-                        <p className="text-xs text-muted-foreground">
-                            Once granted, the browser remembers this for the
-                            site automatically — it will not ask again on the
-                            same device, as long as the store is always opened
-                            at the same web address. Opening it from a
-                            different or changing address (e.g. a LAN IP
-                            instead of a fixed domain) is treated as a
-                            different site and will ask again; this is a
-                            browser security rule, not something the app
-                            controls.
-                        </p>
-                    </CardContent>
-                </Card>
-
-                <Card className="max-w-md">
-                    <CardHeader>
-                        <CardTitle>Barcode scanner engine</CardTitle>
-                    </CardHeader>
-
-                    <CardContent className="flex flex-col gap-2 pt-0">
-                        {SCANNER_ENGINE_OPTIONS.map((opt) => (
-                            <label
-                                key={opt.id}
-                                className="flex items-center gap-2 text-sm"
-                            >
-                                <input
-                                    type="radio"
-                                    name="scanner-engine"
-                                    checked={scannerEngine === opt.id}
-                                    onChange={() =>
-                                        setScannerEngine(opt.id)
-                                    }
-                                    className="h-4 w-4"
-                                />
-                                {opt.label}
-                            </label>
-                        ))}
-
-                        <p className="mt-1 text-xs text-muted-foreground">
-                            No engine fixes distortion from a curved product
-                            surface — this changes which decode algorithm is
-                            used, which sometimes reads a barcode another
-                            engine misses (and sometimes the reverse). Try a
-                            different one if scans are unreliable on a
-                            specific product.
-                        </p>
-                    </CardContent>
-                </Card>
-
-                <Card className="max-w-md">
-                    <CardHeader>
-                        <CardTitle>Team</CardTitle>
-                    </CardHeader>
-
-                    <CardContent className="pt-0">
-                        <Button
-                            asChild
-                            variant="outline"
-                            className="w-full justify-start"
-                        >
-                            <Link href="/settings/employees">
-                                <UsersRound className="h-4 w-4" />
-                                Manage employees
-                            </Link>
-                        </Button>
-                    </CardContent>
-                </Card>
-
-                <Card className="max-w-md">
-                    <CardHeader>
-                        <CardTitle>Reports</CardTitle>
-                    </CardHeader>
-
-                    <CardContent className="pt-0">
-                        <Button
-                            asChild
-                            variant="outline"
-                            className="w-full justify-start"
-                        >
-                            <Link href="/reports/end-of-day">
-                                <FileBarChart className="h-4 w-4" />
-                                End of day report
-                            </Link>
-                        </Button>
-                    </CardContent>
-                </Card>
+                    </Setting>
+                </div>
             </div>
         </AppShell>
+    );
+}
+
+function Setting({title, description, children}: {title: string; description: string; children: React.ReactNode}) {
+    return (
+        <section className="grid gap-3 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:gap-8 md:p-5">
+            <div>
+                <h2 className="font-semibold">{title}</h2>
+                <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
+            </div>
+            <div className="min-w-0 md:self-center">{children}</div>
+        </section>
+    );
+}
+
+function SettingsLink({href, icon: Icon, title, description}: {
+    href: string;
+    icon: typeof UsersRound;
+    title: string;
+    description: string;
+}) {
+    return (
+        <Link href={href} className="flex items-center gap-3 bg-card p-4 transition-colors hover:bg-secondary md:px-5">
+            <Icon className="h-5 w-5 shrink-0 text-primary" aria-hidden="true"/>
+            <span className="min-w-0 flex-1">
+                <span className="block font-semibold">{title}</span>
+                <span className="block text-sm text-muted-foreground">{description}</span>
+            </span>
+            <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true"/>
+        </Link>
     );
 }

@@ -1,12 +1,13 @@
 'use client';
 
 import {useMemo, useState} from 'react';
-import {Download, Receipt} from 'lucide-react';
+import {Download, Receipt, Search} from 'lucide-react';
 import {AppShell} from '@/components/layout/app-shell';
 import {SalesTable} from '@/components/sales/sales-table';
 import {EmptyState} from '@/components/ui/empty-state';
 import {Skeleton} from '@/components/ui/skeleton';
 import {Input} from '@/components/ui/input';
+import {Segmented, type Segment} from '@/components/ui/segmented';
 import {Button} from '@/components/ui/button';
 import {ConfirmDialog} from '@/components/ui/confirm-dialog';
 import {useDeleteSale, useRecentSales, useSale, useSales} from '@/hooks/use-sales';
@@ -18,7 +19,7 @@ import type {Sale} from '@/types/sale';
 
 type Period = 'today' | '7-days' | '30-days' | 'all';
 
-const PERIODS: {value: Period; label: string; days?: number}[] = [
+const PERIODS: (Segment<Period> & {days?: number})[] = [
     {value: 'today', label: 'Today', days: 1},
     {value: '7-days', label: '7 days', days: 7},
     {value: '30-days', label: '30 days', days: 30},
@@ -57,36 +58,39 @@ export default function SalesPage() {
     return (
         <AppShell title="Sales">
             <div className="p-4 md:p-6">
-                <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                        <Input
-                            value={queryInput}
-                            onChange={(e) => setQueryInput(e.target.value)}
-                            placeholder="Search by sale ID"
-                            className="sm:max-w-xs"
-                        />
-                        <div className="flex gap-2">
-                            {PERIODS.map(({value, label}) => (
-                                <button
-                                    key={value}
-                                    type="button"
-                                    aria-pressed={period === value}
-                                    onClick={() => setPeriod(value)}
-                                    className={`h-9 whitespace-nowrap rounded-md px-3 text-sm font-medium ${period === value ? 'bg-secondary' : 'text-muted-foreground'}`}
-                                >
-                                    {label}
-                                </button>
-                            ))}
+                <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
+                    <Segmented
+                        label="Period"
+                        className="w-full sm:w-fit"
+                        segments={PERIODS}
+                        value={period}
+                        onChange={setPeriod}
+                    />
+                    <div className="flex gap-2 lg:ml-auto">
+                        <div className="relative min-w-0 flex-1 lg:w-72">
+                            <Search
+                                className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground"
+                                aria-hidden="true"
+                            />
+                            <Input
+                                value={queryInput}
+                                onChange={(e) => setQueryInput(e.target.value)}
+                                placeholder="Search by sale ID"
+                                aria-label="Search by sale ID"
+                                className="pl-11"
+                            />
                         </div>
+                        <Button
+                            variant="outline"
+                            className="shrink-0 px-3 sm:px-4"
+                            aria-label="Export CSV"
+                            onClick={() => downloadCsv('sales.csv', salesToCsv(filtered))}
+                            disabled={filtered.length === 0}
+                        >
+                            <Download className="h-4 w-4"/>
+                            <span className="hidden sm:inline">Export CSV</span>
+                        </Button>
                     </div>
-                    <Button
-                        variant="outline"
-                        onClick={() => downloadCsv('sales.csv', salesToCsv(filtered))}
-                        disabled={filtered.length === 0}
-                    >
-                        <Download className="h-4 w-4"/>
-                        Export CSV
-                    </Button>
                 </div>
 
                 {isLoading && (
@@ -137,7 +141,7 @@ export default function SalesPage() {
                 title="Delete sale?"
                 description={`Sale #${pendingDelete?.id.slice(-6).toUpperCase() ?? ''} will be permanently removed. This does not restore any stock quantities.`}
                 confirmLabel="Delete"
-                onConfirm={() => pendingDelete && deleteSale.mutate(pendingDelete.id)}
+                onConfirm={() => pendingDelete && deleteSale.mutate(pendingDelete)}
             />
         </AppShell>
     );

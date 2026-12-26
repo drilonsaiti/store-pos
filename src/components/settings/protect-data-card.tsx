@@ -44,7 +44,7 @@ export function ProtectDataCard() {
     const found = [costs && count(costs, 'cost price'), pins && count(pins, 'employee PIN')].filter(Boolean);
 
     return (
-        <Card className="max-w-md border-warning">
+        <Card className="border-warning">
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                     <ShieldAlert className="h-4 w-4 text-warning" aria-hidden="true"/>
@@ -52,7 +52,7 @@ export function ProtectDataCard() {
                 </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col items-start gap-3 pt-0 text-sm">
-                <p className="text-muted-foreground">
+                <p className="max-w-prose text-muted-foreground">
                     An earlier version saved {found.join(' and ')} where every staff account can read them. Move
                     them so only owners see costs and nobody can read PINs. Update the app on every register
                     first.

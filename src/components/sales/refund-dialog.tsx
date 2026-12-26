@@ -9,8 +9,7 @@ import {Badge} from '@/components/ui/badge';
 import {useFormatCurrency} from '@/hooks/use-currency';
 import {useProducts} from '@/hooks/use-products';
 import {useRefundSale} from '@/hooks/use-sales';
-import {getRefundedQuantity} from '@/lib/utils/refund';
-import {calculateCartTotal} from '@/lib/utils/currency';
+import {getRefundAmount, getRefundedQuantity} from '@/lib/utils/refund';
 import {computeStockDeltas} from '@/lib/utils/stock';
 import {useOnlineStatus} from '@/hooks/use-online-status';
 import type {Sale} from '@/types/sale';
@@ -44,18 +43,26 @@ export function RefundDialog({sale, open, onOpenChange}: Props) {
         [sale]
     );
 
-    // Same rounding as the cart, so refunding everything matches the sale total.
-    const refundAmount = calculateCartTotal(
-        lines.map(({line, key, max}) => ({
+    const requested = lines.map(({line, key, max}) => {
+        const quantity = Number(qtyByLine[key] ?? 0) || 0;
+        return {line, quantity, valid: quantity >= 0 && quantity <= max + 1e-9};
+    });
+    const chosen = requested.filter((r) => r.valid && r.quantity > 0);
+    // One bad quantity blocks the refund. Skipping just that line would give
+    // back money for goods that aren't on the refund.
+    const hasInvalid = requested.some((r) => !r.valid);
+
+    const refundAmount = getRefundAmount(
+        sale,
+        chosen.map(({line, quantity}) => ({
+            idProduct: line.idProduct,
+            ...(line.mode ? {mode: line.mode} : {}),
             price: line.price,
-            quantity: Math.min(Number(qtyByLine[key] ?? 0) || 0, max),
+            quantity,
         }))
     );
 
-    const hasAnyRefund = lines.some(({key, max}) => {
-        const requested = Number(qtyByLine[key] ?? 0) || 0;
-        return requested > 0 && requested <= max;
-    });
+    const hasAnyRefund = chosen.length > 0 && !hasInvalid;
 
     const reset = () => {
         setQtyByLine({});
@@ -63,20 +70,15 @@ export function RefundDialog({sale, open, onOpenChange}: Props) {
     };
 
     const handleConfirm = async () => {
-        const refundLines = lines
-            .filter(({key, max}) => {
-                const requested = Number(qtyByLine[key] ?? 0) || 0;
-                return requested > 0 && requested <= max;
-            })
-            .map(({line, key}) => ({
-                idProduct: line.idProduct,
-                name: line.name,
-                quantity: Number(qtyByLine[key]),
-                price: line.price,
-                ...(line.mode ? {mode: line.mode} : {}),
-                ...(line.unitLabel ? {unitLabel: line.unitLabel} : {}),
-                ...(line.piecesPerPackage ? {piecesPerPackage: line.piecesPerPackage} : {}),
-            }));
+        const refundLines = chosen.map(({line, quantity}) => ({
+            idProduct: line.idProduct,
+            name: line.name,
+            quantity,
+            price: line.price,
+            ...(line.mode ? {mode: line.mode} : {}),
+            ...(line.unitLabel ? {unitLabel: line.unitLabel} : {}),
+            ...(line.piecesPerPackage ? {piecesPerPackage: line.piecesPerPackage} : {}),
+        }));
 
         // Lines referencing a since-deleted product are skipped inside
         // computeStockDeltas — the refund itself is still recorded, it just
@@ -118,10 +120,10 @@ export function RefundDialog({sale, open, onOpenChange}: Props) {
                     {lines.map(({line, key, max}) => (
                         <div key={key} className="flex items-center gap-3">
                             <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-medium">{line.name}</p>
-                                <p className="tabular text-xs text-muted-foreground">
+                                <p className="break-words text-sm font-medium">{line.name}</p>
+                                <p className="tabular text-sm text-muted-foreground">
                                     Sold {line.quantity}
-                                    {line.unitLabel ? ` ${line.unitLabel}` : ''} · {fmt(line.price)} each
+                                    {line.unitLabel ? ` ${line.unitLabel}` : ''} × {fmt(line.price)}
                                 </p>
                             </div>
                             {max === 0 ? (
@@ -133,10 +135,11 @@ export function RefundDialog({sale, open, onOpenChange}: Props) {
                                     max={max}
                                     step={line.mode === 'weight' ? 0.01 : 1}
                                     placeholder="0"
-                                    className="w-24"
+                                    className="tabular w-24 text-center"
                                     value={qtyByLine[key] ?? ''}
                                     onChange={(e) => setQtyByLine((prev) => ({...prev, [key]: e.target.value}))}
                                     aria-label={`Quantity to refund for ${line.name}`}
+                                    aria-invalid={Number(qtyByLine[key] ?? 0) > max + 1e-9 || Number(qtyByLine[key] ?? 0) < 0}
                                 />
                             )}
                         </div>
@@ -148,10 +151,24 @@ export function RefundDialog({sale, open, onOpenChange}: Props) {
                     <Input id="refund-reason" value={reason} onChange={(e) => setReason(e.target.value)}/>
                 </div>
 
-                <div className="flex justify-between border-t pt-3 text-sm font-semibold">
+                {hasInvalid && (
+                    <p className="text-sm text-destructive" role="alert">
+                        A quantity is more than what is left to refund.
+                    </p>
+                )}
+
+                <div className="flex items-baseline justify-between border-t pt-3 font-semibold">
                     <span>Refund total</span>
-                    <span className="tabular">{fmt(refundAmount)}</span>
+                    <span className="price text-2xl font-bold">{fmt(refundAmount)}</span>
                 </div>
+
+                {(sale.paymentMethod || sale.discount) && (
+                    <p className="text-sm text-muted-foreground">
+                        {sale.paymentMethod === 'later' && `This comes off ${sale.customerName ?? 'the customer'}’s balance. No money is given back. `}
+                        {sale.paymentMethod === 'card' && 'This sale was paid by card, so refund it on the card terminal. '}
+                        {sale.discount ? 'The discount on this sale is taken into account.' : ''}
+                    </p>
+                )}
 
                 {!isOnline && (
                     <p className="text-sm text-warning" role="status">

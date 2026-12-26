@@ -184,6 +184,10 @@ export function salesToCsv(sales: Sale[]): string {
         'quantity',
         'subtotal',
         'saleTotal',
+        // New columns go last, so spreadsheets made for the old ones still fit.
+        'saleDiscount',
+        'paidWith',
+        'customer',
     ];
 
     const data = sales.flatMap((sale) =>
@@ -200,6 +204,9 @@ export function salesToCsv(sales: Sale[]): string {
             String(line.quantity),
             String(line.price * line.quantity),
             String(sale.totalPrice),
+            String(sale.discount ?? 0),
+            sale.paymentMethod === 'later' ? 'pay later' : (sale.paymentMethod ?? 'cash'),
+            csvSafe(sale.customerName ?? ''),
         ])
     );
 

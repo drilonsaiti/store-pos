@@ -3,17 +3,17 @@
 import {useMemo, useState} from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import {Download, Package, Plus, ScanLine, Upload, PackagePlus } from 'lucide-react';
+import {ArrowDownUp, ClipboardList, Download, Package, PackagePlus, Plus, ScanLine, Upload} from 'lucide-react';
 import {AppShell} from '@/components/layout/app-shell';
 import {ProductSearch} from '@/components/products/product-search';
 import {ProductTable} from '@/components/products/product-table';
-import {ProductCardList} from '@/components/products/product-card';
+import {ProductList} from '@/components/products/product-list';
 import {ImportProductsDialog} from '@/components/products/import-products-dialog';
 import {ConfirmDialog} from '@/components/ui/confirm-dialog';
 import {EmptyState} from '@/components/ui/empty-state';
 import {Skeleton} from '@/components/ui/skeleton';
 import {Button} from '@/components/ui/button';
-import {Tabs, TabsList, TabsTrigger} from '@/components/ui/tabs';
+import {Segmented, type Segment} from '@/components/ui/segmented';
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from '@/components/ui/dropdown-menu';
 import {useDeleteProduct, useProducts} from '@/hooks/use-products';
 import {useCanManage} from '@/hooks/use-staff-role';
@@ -26,6 +26,13 @@ import {searchProducts} from '@/lib/utils/search';
 import {downloadCsv, productsToCsv} from '@/lib/utils/csv';
 
 type Filter = 'all' | StockStatus;
+
+const FILTERS: Segment<Filter>[] = [
+    {value: 'all', label: 'All'},
+    {value: 'in-stock', label: 'In stock'},
+    {value: 'low-stock', label: 'Low stock', short: 'Low'},
+    {value: 'out-of-stock', label: 'Out of stock', short: 'Out'},
+];
 
 // Camera scanner is code-split — only fetched if the "Scan" button is used.
 const BarcodeScanner = dynamic(
@@ -47,6 +54,15 @@ export default function ProductsPage() {
     const [importOpen, setImportOpen] = useState(false);
     const [scannerOpen, setScannerOpen] = useState(false);
 
+    const counts = useMemo(() => {
+        const result: Record<Filter, number> = {all: 0, 'in-stock': 0, 'low-stock': 0, 'out-of-stock': 0};
+        for (const p of products ?? []) {
+            result.all++;
+            result[getStockStatus(p.quantity, threshold)]++;
+        }
+        return result;
+    }, [products, threshold]);
+
     const filtered = useMemo(() => {
         if (!products) return [];
         const inFilter =
@@ -59,65 +75,73 @@ export default function ProductsPage() {
     return (
         <AppShell title="Products">
             <div className="p-4 md:p-6">
-                <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex flex-1 gap-2">
+                <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
+                    <div className="flex min-w-0 flex-1 gap-2 lg:max-w-xl">
                         <ProductSearch value={queryInput} onChange={setQueryInput}/>
                         <Button
                             variant="outline"
                             size="icon"
-                            className="h-11 w-11 shrink-0"
+                            className="shrink-0"
                             aria-label="Search by scanning a barcode"
                             onClick={() => setScannerOpen(true)}
                         >
-                            <ScanLine className="h-4 w-4"/>
+                            <ScanLine className="h-5 w-5"/>
                         </Button>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                        <Button variant="outline" size="lg" className="sm:size-default" asChild>
-                            <Link href="/products/restock">
-                                <PackagePlus className="h-4 w-4" />
-                                <span className="hidden sm:inline">Add inventory</span>
-                            </Link>
-                        </Button>
+                    <div className="flex gap-2 lg:ml-auto">
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                                <Button variant="outline" size="lg" className="sm:size-default">
-                                    <Download className="h-4 w-4"/>
-                                    <span className="hidden sm:inline">Export</span>
+                                <Button variant="outline" className="order-last px-3 lg:order-none lg:px-4" aria-label="Import or export">
+                                    <ArrowDownUp className="h-4 w-4"/>
+                                    <span className="hidden sm:inline">Import or export</span>
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
+                                <DropdownMenuItem onClick={() => setImportOpen(true)}>
+                                    <Upload className="h-4 w-4 text-muted-foreground"/>
+                                    Import from CSV
+                                </DropdownMenuItem>
                                 <DropdownMenuItem
                                     onClick={() => downloadCsv('products.csv', productsToCsv(filtered, visibleCostOf))}
                                     disabled={filtered.length === 0}
                                 >
-                                    Export {filtered.length === products?.length ? 'all' : 'filtered'} as CSV
+                                    <Download className="h-4 w-4 text-muted-foreground"/>
+                                    {filtered.length === products?.length
+                                        ? 'Export all as CSV'
+                                        : `Export these ${filtered.length} as CSV`}
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
-                        <Button variant="outline" size="lg" className="sm:size-default"
-                                onClick={() => setImportOpen(true)}>
-                            <Upload className="h-4 w-4"/>
-                            <span className="hidden sm:inline">Import</span>
+                        <Button variant="outline" asChild className="min-w-0 flex-1 px-2 sm:flex-none sm:px-4">
+                            <Link href="/products/restock">
+                                <PackagePlus className="h-4 w-4 max-[379px]:hidden"/>
+                                Add inventory
+                            </Link>
                         </Button>
-                        <Button asChild size="lg" className="sm:size-default">
+                        <Button asChild className="min-w-0 flex-1 px-2 sm:flex-none sm:px-4">
                             <Link href="/products/new">
-                                <Plus className="h-4 w-4"/>
-                                <span className="hidden sm:inline">Add product</span>
-                                <span className="sm:hidden">Add</span>
+                                <Plus className="h-4 w-4 max-[379px]:hidden"/>
+                                Add product
                             </Link>
                         </Button>
                     </div>
                 </div>
 
-                <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)} className="mb-5">
-                    <TabsList>
-                        <TabsTrigger value="all">All</TabsTrigger>
-                        <TabsTrigger value="in-stock">In stock</TabsTrigger>
-                        <TabsTrigger value="low-stock">Low stock</TabsTrigger>
-                        <TabsTrigger value="out-of-stock">Out of stock</TabsTrigger>
-                    </TabsList>
-                </Tabs>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                    <Segmented
+                        label="Stock"
+                        className="w-full sm:w-fit"
+                        segments={FILTERS.map((f) => ({...f, count: counts[f.value]}))}
+                        value={filter}
+                        onChange={setFilter}
+                    />
+                    <Button asChild variant="ghost" className="-ml-2 px-2 text-primary sm:ml-0">
+                        <Link href="/products/order">
+                            <ClipboardList className="h-4 w-4"/>
+                            What to order
+                        </Link>
+                    </Button>
+                </div>
 
                 {isLoading && (
                     <div className="flex flex-col gap-3">
@@ -156,8 +180,7 @@ export default function ProductsPage() {
                     <>
                         <ProductTable products={visible} costOf={visibleCostOf}
                                       onDelete={canManage ? setPendingDelete : undefined}/>
-                        <ProductCardList products={visible} costOf={visibleCostOf}
-                                         onDelete={canManage ? setPendingDelete : undefined}/>
+                        <ProductList products={visible}/>
 
                         <div ref={sentinelRef} className="h-1"/>
                         {hasMore && (

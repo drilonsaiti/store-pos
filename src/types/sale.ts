@@ -40,11 +40,23 @@ export interface Refund {
     stockApplied?: boolean;
 }
 
+/** Sales without a method are cash, which is also what every sale made before
+ * this existed counts as. */
+export type PaymentMethod = 'cash' | 'card' | 'later';
+
 export interface Sale {
     id: string;
     date: string;
     products: SaleLineItem[];
+    /** What the customer pays, after `discount`. */
     totalPrice: number;
+    /** Taken off the sum of the lines. Absent when there was none. */
+    discount?: number;
+    /** Absent for cash. */
+    paymentMethod?: Exclude<PaymentMethod, 'cash'>;
+    /** Whose balance a "later" sale was added to. */
+    customerId?: string;
+    customerName?: string;
     totalQuantity: number;
     employeeId?: string;
     employeeName?: string;
@@ -61,4 +73,6 @@ export type RawSale = Omit<Sale, 'id' | 'refunds'> & {
      * refunds at what the customer paid. */
     refundedTotal?: number;
     lastRefundId?: string;
+    /** Lets a day's refunds be found however old the sale is. */
+    lastRefundAt?: string;
 };

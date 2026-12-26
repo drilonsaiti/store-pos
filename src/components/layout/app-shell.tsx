@@ -6,6 +6,7 @@ import {MobileNav} from './mobile-nav';
 import {Topbar} from './topbar';
 import {OfflineBanner} from './offline-banner';
 import {RequireAuth} from '@/components/auth/require-auth';
+import {cn} from '@/lib/utils/cn';
 import {startLiveProducts} from '@/lib/firebase/products-live';
 
 /** Rendered inside RequireAuth, so it only runs for a signed-in user. Does
@@ -22,7 +23,15 @@ function StartLiveProducts() {
     return null;
 }
 
-export function AppShell({title, children}: { title: string; children: React.ReactNode }) {
+interface Props {
+    title: string;
+    children: React.ReactNode;
+    /** From tablet width, keep the page exactly as tall as the screen and let
+     * its panels scroll instead (the register). */
+    fitScreen?: boolean;
+}
+
+export function AppShell({title, children, fitScreen = false}: Props) {
     return (
         <RequireAuth>
             <StartLiveProducts/>
@@ -31,10 +40,17 @@ export function AppShell({title, children}: { title: string; children: React.Rea
             </a>
             <div className="flex min-h-dvh">
                 <Sidebar/>
-                <div className="flex min-w-0 flex-1 flex-col">
+                <div className={cn('flex min-w-0 flex-1 flex-col', fitScreen && 'md:h-dvh')}>
                     <Topbar title={title}/>
                     <OfflineBanner/>
-                    <main id="main-content" tabIndex={-1} className="flex-1 pb-20 focus:outline-none md:pb-6">
+                    <main
+                        id="main-content"
+                        tabIndex={-1}
+                        className={cn(
+                            'flex-1 pb-[calc(var(--mobile-nav-height)+env(safe-area-inset-bottom)+1rem)] focus:outline-none',
+                            fitScreen ? 'md:min-h-0 md:pb-0' : 'md:pb-6'
+                        )}
+                    >
                         {children}
                     </main>
                     <MobileNav/>

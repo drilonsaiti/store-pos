@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
-import {getDailyRevenue, getTopProducts} from '../analytics';
+import {getDailyRevenue, getTodaySummary, getTopProducts} from '../analytics';
 import {Refund, RefundLine, Sale, SaleLineItem} from "../../../types/sale";
 
 function makeLine(overrides: Partial<SaleLineItem> = {}): SaleLineItem {
@@ -333,5 +333,43 @@ describe('getTopProducts', () => {
 
     it('returns an empty array for no sales', () => {
         expect(getTopProducts([])).toEqual([]);
+    });
+});
+describe('getTodaySummary', () => {
+    // Friday 9 January 2026, 14:30
+    const now = new Date(2026, 0, 9, 14, 30);
+    const sale = (date: Date, totalPrice: number, overrides: Partial<Sale> = {}): Sale => ({
+        id: `${date.getTime()}-${totalPrice}`,
+        date: date.toISOString(),
+        products: [makeLine()],
+        totalPrice,
+        totalQuantity: 1,
+        ...overrides,
+    });
+
+    it('adds up today and compares with the same weekday up to the same time', () => {
+        const summary = getTodaySummary(
+            [
+                sale(new Date(2026, 0, 9, 9, 0), 100),
+                sale(new Date(2026, 0, 9, 14, 0), 50),
+                sale(new Date(2026, 0, 8, 23, 59), 999), // yesterday
+                sale(new Date(2026, 0, 2, 10, 0), 80), // last Friday, earlier
+                sale(new Date(2026, 0, 2, 18, 0), 999), // last Friday, later than now
+            ],
+            now
+        );
+        expect(summary).toEqual({revenue: 150, salesCount: 2, averageSale: 75, lastWeekRevenue: 80});
+    });
+
+    it('takes refunds off', () => {
+        const summary = getTodaySummary(
+            [sale(new Date(2026, 0, 9, 9, 0), 100, {refunds: [makeRefund({amount: 40})]})],
+            now
+        );
+        expect(summary.revenue).toBe(60);
+    });
+
+    it('is all zeros without sales', () => {
+        expect(getTodaySummary([], now)).toEqual({revenue: 0, salesCount: 0, averageSale: 0, lastWeekRevenue: 0});
     });
 });

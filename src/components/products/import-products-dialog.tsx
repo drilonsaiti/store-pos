@@ -78,7 +78,7 @@ export function ImportProductsDialog({open, onOpenChange}: Props) {
                     <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-10 text-center hover:bg-secondary/50"
+                        className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input py-10 text-center transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                         <Upload className="h-6 w-6 text-muted-foreground"/>
                         <span className="text-sm font-medium">Choose a CSV file</span>
@@ -114,7 +114,7 @@ export function ImportProductsDialog({open, onOpenChange}: Props) {
                             </div>
                         )}
 
-                        <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+                        <Button variant="outline" onClick={() => fileInputRef.current?.click()}>
                             Choose a different file
                         </Button>
                     </div>

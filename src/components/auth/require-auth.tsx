@@ -3,7 +3,8 @@
 import {useEffect} from 'react';
 import {useRouter} from 'next/navigation';
 import {useAuth} from './auth-provider';
-import {ScanBarcode, ShieldAlert} from 'lucide-react';
+import {ShieldAlert} from 'lucide-react';
+import {BrandMark} from '@/components/layout/brand-mark';
 import {Button} from '@/components/ui/button';
 import {useStaffRole} from '@/hooks/use-staff-role';
 import {useSignOut} from '@/hooks/use-sign-out';
@@ -28,10 +29,7 @@ export function RequireAuth({children}: { children: React.ReactNode }) {
     if (loading || !user) {
         return (
             <div className="flex min-h-dvh flex-col items-center justify-center gap-3 text-muted-foreground">
-                <div
-                    className="flex h-10 w-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                    <ScanBarcode className="h-5 w-5"/>
-                </div>
+                <BrandMark className="h-12 w-12"/>
                 <p className="text-sm">Loading…</p>
             </div>
         );
@@ -43,16 +41,16 @@ export function RequireAuth({children}: { children: React.ReactNode }) {
         // owner needs to add.
         return (
             <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
-                <div className="flex h-10 w-10 items-center justify-center rounded-md bg-warning/15 text-warning">
+                <div className="flex h-10 w-10 items-center justify-center rounded-md bg-warning/10 text-warning">
                     <ShieldAlert className="h-5 w-5" aria-hidden="true"/>
                 </div>
                 <div className="max-w-sm space-y-2">
-                    <h1 className="text-lg font-semibold">This Account Isn’t on the Staff List</h1>
+                    <h1 className="text-lg font-semibold">This account isn’t on the staff list</h1>
                     <p className="text-sm text-muted-foreground">
                         Ask the store owner to add this user ID under <code>staff/</code> in the database, then
                         sign in again.
                     </p>
-                    <p className="break-all rounded-md bg-secondary px-3 py-2 font-mono text-xs" translate="no">
+                    <p className="break-all rounded-md bg-secondary px-3 py-2 text-sm" translate="no">
                         {user.uid}
                     </p>
                 </div>
@@ -60,7 +58,7 @@ export function RequireAuth({children}: { children: React.ReactNode }) {
                     variant="outline"
                     onClick={() => void signOut()}
                 >
-                    Sign Out
+                    Sign out
                 </Button>
             </div>
         );

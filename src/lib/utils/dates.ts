@@ -25,6 +25,22 @@ export function formatDate(iso: string): string {
     return dateFormatter.format(date);
 }
 
+const timeFormatter = new Intl.DateTimeFormat('en-GB', {hour: '2-digit', minute: '2-digit'});
+const dayFormatter = new Intl.DateTimeFormat('en-GB', {weekday: 'long', day: 'numeric', month: 'long'});
+
+/** e.g. "11:32" */
+export function formatTime(iso: string): string {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? '—' : timeFormatter.format(date);
+}
+
+/** Heading for a day in a list: "Today" or "Thursday 24 December". */
+export function formatDayHeading(iso: string): string {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '—';
+    return isToday(iso) ? 'Today' : dayFormatter.format(date);
+}
+
 export function isToday(iso: string): boolean {
     const date = new Date(iso);
     const now = new Date();

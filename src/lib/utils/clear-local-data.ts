@@ -9,6 +9,7 @@ const KEYS_KEPT_ON_SIGN_OUT = new Set([
     'store-console:currency',
     'store-console:low-stock-threshold',
     'store-console:scanner-engine',
+    'store-console:often-sold',
 ]);
 
 function allStorageKeys(storage: Storage): string[] {

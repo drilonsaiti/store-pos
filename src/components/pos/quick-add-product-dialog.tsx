@@ -12,6 +12,8 @@ import {
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
+import {CheckboxField} from '@/components/ui/checkbox-field';
+import {Choice} from '@/components/ui/choice';
 import {useCreateProduct} from '@/hooks/use-products';
 import {
     type ProductFormInput,
@@ -149,26 +151,9 @@ export function QuickAddProductDialog({
                     <div className="flex flex-col gap-1.5">
                         <Label>Sold by</Label>
 
-                        <div className="flex gap-2">
-                            <label className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm has-[:checked]:border-primary has-[:checked]:text-primary">
-                                <input
-                                    type="radio"
-                                    value="piece"
-                                    className="sr-only"
-                                    {...register('saleUnit')}
-                                />
-                                Piece
-                            </label>
-
-                            <label className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm has-[:checked]:border-primary has-[:checked]:text-primary">
-                                <input
-                                    type="radio"
-                                    value="weight"
-                                    className="sr-only"
-                                    {...register('saleUnit')}
-                                />
-                                Weight (kg/g)
-                            </label>
+                        <div className="grid grid-cols-2 gap-2">
+                            <Choice value="piece" {...register('saleUnit')}>Piece</Choice>
+                            <Choice value="weight" {...register('saleUnit')}>Weight (kg/g)</Choice>
                         </div>
                     </div>
 
@@ -181,7 +166,7 @@ export function QuickAddProductDialog({
                             <select
                                 id="qa-weightUnit"
                                 {...register('weightUnit')}
-                                className="h-11 rounded-md border border-input bg-background px-3 text-sm"
+                                className="h-11 rounded-md border border-input bg-card px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
                             >
                                 <option value="kg">Kilograms (kg)</option>
                                 <option value="g">Grams (g)</option>
@@ -194,7 +179,7 @@ export function QuickAddProductDialog({
                         </div>
                     )}
 
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-2 items-start gap-4">
                         <div className="flex flex-col gap-1.5">
                             <Label htmlFor="qa-price">
                                 {saleUnit === 'weight'
@@ -264,18 +249,13 @@ export function QuickAddProductDialog({
                     </div>
 
                     {saleUnit === 'piece' && (
-                        <div className="flex flex-col gap-3 rounded-md border p-3">
-                            <label className="flex items-center gap-2 text-sm font-medium">
-                                <input
-                                    type="checkbox"
-                                    {...register('packageEnabled')}
-                                    className="h-4 w-4"
-                                />
+                        <div className="flex flex-col gap-2 rounded-md border px-3 py-1 has-[:checked]:pb-3">
+                            <CheckboxField {...register('packageEnabled')}>
                                 Also sell as a full package
-                            </label>
+                            </CheckboxField>
 
                             {packageEnabled && (
-                                <div className="grid grid-cols-2 gap-4">
+                                <div className="grid grid-cols-2 items-start gap-4">
                                     <div className="flex flex-col gap-1.5">
                                         <Label htmlFor="qa-piecesPerPackage">
                                             Pieces per package

@@ -63,13 +63,13 @@ export function EmployeePinDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-xs">
+            <DialogContent className="sm:max-w-xs">
                 <DialogHeader>
                     <DialogTitle>Enter PIN for {employeeName}</DialogTitle>
                 </DialogHeader>
 
-                <p className="text-center text-xs text-muted-foreground">
-                    {'Identifies who\'s on the register for reporting — not a login.'}
+                <p className="text-sm text-muted-foreground">
+                    This marks who is at the register. It is not a login.
                 </p>
 
                 <div className="flex justify-center gap-3 py-2">
@@ -82,7 +82,7 @@ export function EmployeePinDialog({
                                     ? error
                                         ? 'border-destructive bg-destructive'
                                         : 'border-primary bg-primary'
-                                    : 'border-muted-foreground/40'
+                                    : 'border-input'
                             )}
                         />
                     ))}
@@ -102,7 +102,7 @@ export function EmployeePinDialog({
                                 key={i}
                                 type="button"
                                 onClick={handleBackspace}
-                                className="flex h-14 items-center justify-center rounded-md bg-secondary text-lg font-medium"
+                                className="flex h-14 items-center justify-center rounded-md bg-card text-muted-foreground transition-colors hover:bg-secondary active:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 aria-label="Backspace"
                             >
                                 <Delete className="h-5 w-5" />
@@ -114,7 +114,7 @@ export function EmployeePinDialog({
                                 key={i}
                                 type="button"
                                 onClick={() => void handleDigit(key)}
-                                className="flex h-14 items-center justify-center rounded-md bg-secondary text-lg font-medium active:bg-secondary/70"
+                                className="flex h-14 items-center justify-center rounded-md border bg-card text-xl font-semibold transition-colors hover:bg-secondary active:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                                 {key}
                             </button>

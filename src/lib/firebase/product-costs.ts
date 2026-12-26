@@ -1,5 +1,6 @@
 import {get, ref} from 'firebase/database';
 import {FirebaseUnavailableError, getDb} from './client';
+import type {CostHistory} from '@/lib/utils/profit';
 
 const PATH = 'productCosts';
 
@@ -24,6 +25,27 @@ export async function getProductCosts(): Promise<ProductCosts> {
         const snapshot = await get(ref(getDb(), PATH));
         const value = snapshot.val() as Record<string, {current: number}> | null;
         return Object.fromEntries(Object.entries(value ?? {}).map(([id, entry]) => [id, entry.current]));
+    } catch (error) {
+        throw new FirebaseUnavailableError(error);
+    }
+}
+
+/** Every cost price change, to work out the profit of past sales. Owners only. */
+export async function getCostHistories(): Promise<Record<string, CostHistory>> {
+    try {
+        const snapshot = await get(ref(getDb(), PATH));
+        const value = snapshot.val() as Record<string, {current: number; history?: Record<string, number>}> | null;
+        return Object.fromEntries(
+            Object.entries(value ?? {}).map(([id, entry]) => [
+                id,
+                {
+                    current: entry.current,
+                    changes: Object.entries(entry.history ?? {})
+                        .map(([at, cost]) => ({at: Number(at), cost}))
+                        .sort((a, b) => a.at - b.at),
+                },
+            ])
+        );
     } catch (error) {
         throw new FirebaseUnavailableError(error);
     }

@@ -74,6 +74,7 @@ export function AddSpecialItemDialog({product, onOpenChange, onConfirm}: Props) 
                             <Button
                                 key={amount}
                                 variant="outline"
+                                className="tabular h-14 px-1"
                                 onClick={() => confirm(amount)}
                             >
                                 {amount} {unit}
@@ -102,8 +103,8 @@ export function AddSpecialItemDialog({product, onOpenChange, onConfirm}: Props) 
                         />
 
                         {isValid && (
-                            <p className="tabular text-sm text-muted-foreground">
-                                = {formatCurrency(product.price * parsedWeight, currency)}
+                            <p className="price text-xl font-bold">
+                                {formatCurrency(product.price * parsedWeight, currency)}
                             </p>
                         )}
                     </div>
@@ -145,7 +146,7 @@ export function AddSpecialItemDialog({product, onOpenChange, onConfirm}: Props) 
                     <div className="flex flex-col gap-2">
                         <Button
                             variant="outline"
-                            className="h-auto justify-between py-3"
+                            className="h-14 justify-between px-4 text-base"
                             onClick={() => {
                                 onConfirm({
                                     mode: 'piece',
@@ -156,14 +157,14 @@ export function AddSpecialItemDialog({product, onOpenChange, onConfirm}: Props) 
                             }}
                         >
                             <span>Single piece</span>
-                            <span className="tabular">
+                            <span className="price text-lg font-bold">
                                 {fmt(product.price)}
                             </span>
                         </Button>
 
                         <Button
                             variant="outline"
-                            className="h-auto justify-between py-3"
+                            className="h-14 justify-between px-4 text-base"
                             onClick={() => {
                                 onConfirm({
                                     mode: 'package',
@@ -177,7 +178,7 @@ export function AddSpecialItemDialog({product, onOpenChange, onConfirm}: Props) 
                             <span>
                                 Full package ({piecesPerPackage} pcs)
                             </span>
-                            <span className="tabular">
+                            <span className="price text-lg font-bold">
                                 {fmt(packagePrice)}
                             </span>
                         </Button>

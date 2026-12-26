@@ -32,15 +32,18 @@ export function EmployeePicker() {
         <>
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon"
+                    <Button variant="ghost" className="max-w-40 px-2.5"
                             aria-label={employee ? `Cashier: ${employee.name}` : 'Select cashier'}>
-                        <UsersRound className="h-[18px] w-[18px]"/>
+                        <UsersRound className="h-5 w-5 shrink-0"/>
+                        <span className={employee ? 'truncate' : 'hidden truncate font-medium text-muted-foreground sm:inline'}>
+                            {employee ? employee.name : 'Select cashier'}
+                        </span>
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-[12rem]">
-                    <div className="px-2 py-1.5 text-xs text-muted-foreground">Cashier</div>
+                    <div className="px-3 py-1.5 text-xs text-muted-foreground">Cashier</div>
                     {active.length === 0 &&
-                        <div className="px-2 py-1.5 text-sm text-muted-foreground">No employees yet</div>}
+                        <div className="px-3 py-1.5 text-sm text-muted-foreground">No employees yet</div>}
                     {active.map((e) => (
                         <DropdownMenuItem key={e.id} onClick={() => selectEmployee(e)}>
                             <span className="flex-1">{e.name}</span>

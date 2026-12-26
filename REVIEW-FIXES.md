@@ -1,7 +1,7 @@
 # Review fixes
 
-Two rounds: this one (25 December) and the first (18 December, further down).
-Where they differ, this one is right.
+Security, stock and speed in two rounds (18 and 25 December), then a new design
+on top. Where the rounds differ, the later one is right.
 
 ## Before you deploy
 
@@ -15,6 +15,61 @@ Where they differ, this one is right.
    cashier limits only apply to entries set to `"cashier"`.
 5. Run `npm run test:emulator` once against the official Firebase emulator, and
    try a sale, an offline sale, a refund and a PIN on a test project.
+
+## New features — 25 December
+
+- **Cash, card or pay later.** A sale without a method is cash, which is also
+  what every older sale counts as. A plain cash sale is saved exactly as before.
+- **Discounts** in percent or money. Percentages in denars and lek end on a whole
+  amount. Refunds give back each item's share of what was paid.
+- **Customers** (`customers/`, `tabEntries/`). A balance is always the sum of its
+  entries. The database refuses a balance change without a matching new entry,
+  and entries can't be edited or removed. Cashiers sell and take payments; only
+  owners correct a balance or delete a customer, and only once nothing is owed.
+  Pay later also works offline once the customers are loaded; adding a customer
+  or taking a payment needs a connection.
+- **Cash count** (`cashCounts/`) in the end of day report. Saved counts can't be
+  changed, only removed by an owner.
+- **Order list** (`/products/order`) from the last 30 days of sales, in whole
+  packages where a product has them. Nothing new is stored.
+- **Profit** (`/reports/profit`), owners only, using the cost history. Products
+  without a purchase price are listed instead of being counted as pure profit.
+- **Search across alphabets** for products and customers.
+- The sales CSV has three new columns at the end: `saleDiscount`, `paidWith` and
+  `customer`.
+
+Works in either order: the old app sells and refunds with the new rules, and the
+new app sells and refunds in cash with the old rules. Card, pay later, discounts,
+customers and the cash count need the new rules, so deploy those first.
+
+Bug fixed on the way: a refund with one valid and one too large quantity gave back
+money for both, but only recorded and restocked the valid one.
+
+## New design — 25 December
+
+- **Register.** Products to tap on the left, the sale on the right, the total
+  and "Take payment" always on screen. On a phone the sale comes first and the
+  total sits above the menu. New lines light up and scroll into view.
+- **Tiles** show what this register sells most (counted on the device, nothing
+  downloaded), then goods sold by weight, then the rest by name.
+- **The total looks like a yellow shelf label.** Nothing else on those pages is
+  yellow.
+- **Dashboard** compares today with the same weekday last week at the same time.
+- **Phones:** lists instead of squeezed tables, amounts never break in the
+  middle, Reports, Employees and Settings are under "More". Editing or deleting
+  a product, and deleting a sale, is on its own page.
+- **Tablets** get a narrow menu, and the installed app may now rotate.
+- **Text contrast** is at least 4.5:1 in light and dark. Grey text was 3.1:1 and
+  the amber warnings 1.8:1.
+- **Colors and sizes** live in `src/app/globals.css` and `tailwind.config.ts`.
+- Recharts is gone; the two charts are plain HTML.
+
+Bugs fixed on the way:
+
+- Clearing a quantity in the sale to type a new one removed the line. So did
+  typing the 0 of 0.5.
+- In "Add inventory", typing 24 could add 124, because the box starts with a 1.
+- The payment window printed three stray backticks next to the stock warning.
 
 ## Second round — 25 December
 

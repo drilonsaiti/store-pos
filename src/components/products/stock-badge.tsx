@@ -10,8 +10,7 @@ const LABELS: Record<StockStatus, string> = {
     'out-of-stock': 'Out of stock',
 };
 
-const VARIANTS: Record<StockStatus, 'success' | 'warning' | 'destructive'> = {
-    'in-stock': 'success',
+const VARIANTS: Record<Exclude<StockStatus, 'in-stock'>, 'warning' | 'destructive'> = {
     'low-stock': 'warning',
     'out-of-stock': 'destructive',
 };
@@ -19,5 +18,9 @@ const VARIANTS: Record<StockStatus, 'success' | 'warning' | 'destructive'> = {
 export function StockBadge({quantity}: { quantity: number }) {
     const {threshold} = useLowStockThreshold();
     const status = getStockStatus(quantity, threshold);
+    // The normal state stays quiet, so the products that need attention stand out.
+    if (status === 'in-stock') {
+        return <span className="whitespace-nowrap text-sm text-muted-foreground">{LABELS[status]}</span>;
+    }
     return <Badge variant={VARIANTS[status]}>{LABELS[status]}</Badge>;
 }

@@ -4,9 +4,9 @@
   "description": "Store management and point-of-sale system with barcode scanning.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f7f8fa",
-  "theme_color": "#635bff",
-  "orientation": "portrait-primary",
+  "background_color": "#f4f6f5",
+  "theme_color": "#0b5b43",
+  "orientation": "any",
   "icons": [
     {
       "src": "/icon.svg",

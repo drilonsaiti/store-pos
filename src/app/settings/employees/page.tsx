@@ -3,7 +3,6 @@
 import {useState} from 'react';
 import {Pencil, Plus, Trash2, UsersRound} from 'lucide-react';
 import {AppShell} from '@/components/layout/app-shell';
-import {Card} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {Skeleton} from '@/components/ui/skeleton';
@@ -11,6 +10,7 @@ import {EmptyState} from '@/components/ui/empty-state';
 import {ConfirmDialog} from '@/components/ui/confirm-dialog';
 import {EmployeeFormDialog} from '@/components/settings/employee-form-dialog';
 import {useDeleteEmployee, useEmployees} from '@/hooks/use-employees';
+import {employeeHasPin} from '@/lib/utils/pin';
 import type {Employee} from '@/types/employee';
 import {useCanManage} from '@/hooks/use-staff-role';
 
@@ -24,25 +24,24 @@ export default function EmployeesPage() {
 
     return (
         <AppShell title="Employees">
-            <div className="p-4 md:p-6">
-                <div className="mb-5 flex items-center justify-between gap-4">
-                    <p className="text-sm text-muted-foreground">
-                        Employees appear in the cashier picker in the top bar — sales made while one is selected get
-                        tagged with
-                        their name for the end-of-day report.
+            <div className="mx-auto max-w-4xl p-4 md:p-6">
+                <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="max-w-prose text-sm text-muted-foreground">
+                        Pick a cashier in the top bar before selling. Their name is saved with each sale and used in the
+                        end of day report.
+                        {!canManage && ' Only the store owner can change employees.'}
                     </p>
-                    {canManage ? (
+                    {canManage && (
                         <Button
+                            className="shrink-0"
                             onClick={() => {
                                 setEditing(null);
                                 setFormOpen(true);
                             }}
                         >
                             <Plus className="h-4 w-4"/>
-                            Add
+                            Add employee
                         </Button>
-                    ) : (
-                        <p className="shrink-0 text-sm text-muted-foreground">Only the store owner can change employees.</p>
                     )}
                 </div>
 
@@ -72,17 +71,18 @@ export default function EmployeesPage() {
                     />
                 )}
 
-                <div className="flex flex-col gap-3">
+                <ul className={employees?.length ? 'divide-y rounded-lg border bg-card' : 'hidden'}>
                     {employees?.map((employee) => (
-                        <Card key={employee.id} className="p-4">
-                            <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-2">
-                                    <span className="font-medium">{employee.name}</span>
-                                    <Badge variant={employee.active ? 'success' : 'secondary'}>
-                                        {employee.active ? 'Active' : 'Inactive'}
-                                    </Badge>
+                        <li key={employee.id} className="py-2 pl-4 pr-2">
+                            <div className="flex min-h-11 items-center justify-between gap-3">
+                                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                                    <span className="break-words font-medium">{employee.name}</span>
+                                    {!employee.active && <Badge variant="secondary">Inactive</Badge>}
+                                    {employeeHasPin(employee) && (
+                                        <span className="text-sm text-muted-foreground">PIN set</span>
+                                    )}
                                 </div>
-                                {canManage && <div className="flex gap-1">
+                                {canManage && <div className="flex shrink-0 text-muted-foreground">
                                     <Button
                                         variant="ghost"
                                         size="icon"
@@ -104,9 +104,9 @@ export default function EmployeesPage() {
                                     </Button>
                                 </div>}
                             </div>
-                        </Card>
+                        </li>
                     ))}
-                </div>
+                </ul>
             </div>
 
             <EmployeeFormDialog key={formOpen ? editing?.id ?? 'new' : 'closed'} open={formOpen} onOpenChange={setFormOpen} employee={editing}/>

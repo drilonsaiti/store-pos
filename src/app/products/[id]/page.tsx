@@ -13,8 +13,10 @@ import {useDeleteProduct, useProduct} from '@/hooks/use-products';
 import {useCanManage} from '@/hooks/use-staff-role';
 import {useProductCosts} from '@/hooks/use-product-costs';
 import {useFormatCurrency} from '@/hooks/use-currency';
+import {useLowStockThreshold} from '@/hooks/use-low-stock-threshold';
 import {formatDateTime} from '@/lib/utils/dates';
 import {useState} from 'react';
+import {getStockStatus} from '@/types/product';
 
 export default function ProductDetailPage() {
     const {id} = useParams<{ id: string }>();
@@ -25,6 +27,7 @@ export default function ProductDetailPage() {
     const {canSeeCosts, costOf} = useProductCosts();
     const cost = product ? costOf(product) : undefined;
     const fmt = useFormatCurrency();
+    const {threshold} = useLowStockThreshold();
     const [confirmOpen, setConfirmOpen] = useState(false);
 
     return (
@@ -33,51 +36,48 @@ export default function ProductDetailPage() {
                 {isLoading && <Skeleton className="h-64 w-full max-w-xl"/>}
                 {!isLoading && !product && <p className="text-muted-foreground">Product not found.</p>}
                 {product && (
-                    <Card className="max-w-xl">
-                        <CardContent className="pt-5">
-                            <div className="mb-4 flex items-start justify-between">
-                                <div>
-                                    <h2 className="text-xl font-semibold">{product.name}</h2>
-                                    <p className="tabular mt-1 text-sm text-muted-foreground">Barcode: {product.barCode}</p>
+                    <Card className="max-w-2xl">
+                        <CardContent className="p-4 sm:p-6">
+                            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                                <div className="min-w-0">
+                                    <h2 className="break-words text-xl font-bold">{product.name}</h2>
+                                    <p className="tabular text-sm text-muted-foreground">Barcode {product.barCode}</p>
                                 </div>
-                                <StockBadge quantity={product.quantity}/>
-                            </div>
-                            <dl className="grid grid-cols-2 gap-4 border-t pt-4 text-sm">
-                                <div>
-                                    <dt className="text-muted-foreground">Selling price</dt>
-                                    <dd className="tabular font-medium">{fmt(product.price)}</dd>
-                                </div>
-                                {canSeeCosts && (
-                                    <div>
-                                        <dt className="text-muted-foreground">Purchase price</dt>
-                                        <dd className="tabular font-medium">{cost === undefined ? '—' : fmt(cost)}</dd>
-                                    </div>
-                                )}
-                                <div>
-                                    <dt className="text-muted-foreground">Quantity in stock</dt>
-                                    <dd className="tabular font-medium">{product.quantity}</dd>
-                                </div>
-                                {product.updatedAt && (
-                                    <div>
-                                        <dt className="text-muted-foreground">Last updated</dt>
-                                        <dd className="font-medium">{formatDateTime(product.updatedAt)}</dd>
-                                    </div>
-                                )}
-                            </dl>
-                            <div className="mt-6 flex gap-3">
-                                <Button asChild className="flex-1">
-                                    <Link href={`/products/${product.id}/edit`}>
-                                        <Pencil className="h-4 w-4"/>
-                                        Edit
-                                    </Link>
-                                </Button>
-                                {canManage && (
-                                    <Button variant="outline" onClick={() => setConfirmOpen(true)}>
-                                        <Trash2 className="h-4 w-4"/>
-                                        Delete
+                                <div className="flex shrink-0 gap-2">
+                                    <Button asChild className="flex-1 sm:flex-none">
+                                        <Link href={`/products/${product.id}/edit`}>
+                                            <Pencil className="h-4 w-4"/>
+                                            Edit
+                                        </Link>
                                     </Button>
-                                )}
+                                    {canManage && (
+                                        <Button variant="outline" className="flex-1 text-destructive sm:flex-none"
+                                                onClick={() => setConfirmOpen(true)}>
+                                            <Trash2 className="h-4 w-4"/>
+                                            Delete
+                                        </Button>
+                                    )}
+                                </div>
                             </div>
+                            <dl className="mt-5 divide-y border-t">
+                                <Fact label={product.saleUnit === 'weight' ? `Selling price per ${product.weightUnit ?? 'kg'}` : 'Selling price'}>
+                                    {fmt(product.price)}
+                                </Fact>
+                                {product.packageOption && (
+                                    <Fact label={`Package of ${product.packageOption.piecesPerPackage}`}>
+                                        {fmt(product.packageOption.packagePrice)}
+                                    </Fact>
+                                )}
+                                {canSeeCosts && <Fact label="Purchase price">{cost === undefined ? '—' : fmt(cost)}</Fact>}
+                                <Fact label="In stock">
+                                    {getStockStatus(product.quantity, threshold) !== 'in-stock' && (
+                                        <span className="mr-3"><StockBadge quantity={product.quantity}/></span>
+                                    )}
+                                    {product.quantity}
+                                    {product.saleUnit === 'weight' && ` ${product.weightUnit ?? 'kg'}`}
+                                </Fact>
+                                {product.updatedAt && <Fact label="Last updated">{formatDateTime(product.updatedAt)}</Fact>}
+                            </dl>
                         </CardContent>
                     </Card>
                 )}
@@ -95,5 +95,14 @@ export default function ProductDetailPage() {
                 }}
             />
         </AppShell>
+    );
+}
+
+function Fact({label, children}: {label: string; children: React.ReactNode}) {
+    return (
+        <div className="flex items-baseline justify-between gap-4 py-3">
+            <dt className="text-sm text-muted-foreground">{label}</dt>
+            <dd className="tabular text-right font-semibold">{children}</dd>
+        </div>
     );
 }

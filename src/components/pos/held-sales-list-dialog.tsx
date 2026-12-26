@@ -36,13 +36,13 @@ export function HeldSalesListDialog({open, onOpenChange, heldSales, onResume, on
                                  className="flex items-center justify-between gap-3 rounded-md border p-3">
                                 <div className="min-w-0 flex-1">
                                     <p className="truncate text-sm font-medium">{sale.label}</p>
-                                    <p className="text-xs text-muted-foreground">
-                                        {formatDateTime(sale.heldAt)} · {sale.items.length} line{sale.items.length === 1 ? '' : 's'} ·{' '}
-                                        <span className="tabular">{fmt(calculateCartTotal(sale.items))}</span>
+                                    <p className="text-sm text-muted-foreground">
+                                        <span className="tabular font-medium text-foreground">{fmt(calculateCartTotal(sale.items))}</span>
+                                        {`, ${sale.items.length} ${sale.items.length === 1 ? 'product' : 'products'}, ${formatDateTime(sale.heldAt)}`}
                                     </p>
                                 </div>
                                 <div className="flex shrink-0 gap-1">
-                                    <Button size="sm" onClick={() => onResume(sale)}>
+                                    <Button onClick={() => onResume(sale)}>
                                         Resume
                                     </Button>
                                     <Button variant="ghost" size="icon" aria-label={`Delete held sale ${sale.label}`}

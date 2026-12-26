@@ -12,8 +12,9 @@ import {
     update,
 } from 'firebase/database';
 import {FirebaseUnavailableError, getDb} from './client';
+import {customerExists, tabUpdates} from './customers';
 import type {RawSale, Refund, Sale, SaleInput} from '@/types/sale';
-import {normalizeSale} from "@/lib/utils/refund";
+import {getSaleNetTotal, normalizeSale} from "@/lib/utils/refund";
 import type {StockDelta} from '@/lib/utils/stock';
 
 const PATH = 'sale';
@@ -145,7 +146,23 @@ export function createSale(
         return existing.exists() ? normalizeSale(saleId, existing.val() as RawSale) : null;
     };
     const send = (deltas: StockDelta[]) =>
-        update(ref(getDb()), {[`${PATH}/${saleId}`]: record, ...stockUpdates(deltas)});
+        update(ref(getDb()), {
+            [`${PATH}/${saleId}`]: record,
+            ...stockUpdates(deltas),
+            // A sale to pay later goes on the customer's balance in the same
+            // write, so there is never one without the other.
+            ...(record.paymentMethod === 'later' && record.customerId
+                ? tabUpdates(saleId, {
+                      customerId: record.customerId,
+                      date: record.date,
+                      type: 'sale',
+                      amount: record.totalPrice,
+                      saleId,
+                      ...(record.employeeId ? {employeeId: record.employeeId} : {}),
+                      ...(record.employeeName ? {employeeName: record.employeeName} : {}),
+                  })
+                : {}),
+        });
 
     // Deferred by a microtask so the entry is registered in inFlightSales
     // before the body (and its finally-cleanup) can run.
@@ -186,11 +203,45 @@ export function createSale(
     return write;
 }
 
-export async function deleteSale(id: string): Promise<void> {
+/** `sale` can be just the id when it wasn't sold on a customer's balance. */
+export async function deleteSale(sale: string | Pick<Sale, 'id' | 'paymentMethod'>): Promise<void> {
+    const id = typeof sale === 'string' ? sale : sale.id;
     try {
-        await remove(child(ref(getDb(), PATH), id));
+        if (typeof sale === 'string' || sale.paymentMethod !== 'later') {
+            await remove(child(ref(getDb(), PATH), id));
+            return;
+        }
+
+        // Take what is still open on this sale off the customer's balance too.
+        const current = await getSale(id);
+        if (!current) return;
+        const open = Math.round(getSaleNetTotal(current) * 100) / 100;
+        const onBalance = current.customerId && open !== 0 && (await customerExists(current.customerId));
+        await update(ref(getDb()), {
+            [`${PATH}/${id}`]: null,
+            ...(onBalance
+                ? tabUpdates(newSaleId(), {
+                      customerId: current.customerId as string,
+                      date: new Date().toISOString(),
+                      type: 'correction',
+                      amount: -open,
+                      note: `Deleted sale #${id.slice(-6).toUpperCase()}`,
+                  })
+                : {}),
+        });
     } catch (error) {
         if ((error as { code?: string })?.code) throw error;
+        throw new FirebaseUnavailableError(error);
+    }
+}
+
+/** Sales with a refund since `startIso`, however long ago they were made. */
+export async function getSalesRefundedSince(startIso: string): Promise<Sale[]> {
+    try {
+        const snapshot = await get(query(ref(getDb(), PATH), orderByChild('lastRefundAt'), startAt(startIso)));
+        const value = snapshot.val() as Record<string, RawSale> | null;
+        return Object.entries(value ?? {}).map(([id, raw]) => normalizeSale(id, raw));
+    } catch (error) {
         throw new FirebaseUnavailableError(error);
     }
 }
@@ -275,6 +326,9 @@ export async function refundSale(
     try {
         const saleRef = ref(getDb(), `${PATH}/${saleId}`);
         const id = push(child(saleRef, 'refunds')).key as string;
+        // Left out if the database still has rules from before it existed, so
+        // refunds keep working when the app is updated first.
+        let withDate = true;
 
         for (let attempt = 1; ; attempt++) {
             const snapshot = await get(saleRef);
@@ -291,11 +345,19 @@ export async function refundSale(
                 ...(current.lastRefundId ? {prevRefundId: current.lastRefundId} : {}),
             };
 
+            // Goods bought on a balance come off that balance, not out of the drawer.
+            const customerId = current.paymentMethod === 'later' ? current.customerId : undefined;
+            const onBalance = customerId && (await customerExists(customerId));
+
             try {
                 await update(ref(getDb()), {
                     [`${PATH}/${saleId}/refunds/${id}`]: record,
                     [`${PATH}/${saleId}/refundedTotal`]: refundedSoFar + refund.amount,
                     [`${PATH}/${saleId}/lastRefundId`]: id,
+                    ...(withDate ? {[`${PATH}/${saleId}/lastRefundAt`]: refund.date} : {}),
+                    ...(onBalance
+                        ? tabUpdates(id, {customerId, date: refund.date, type: 'refund', amount: -refund.amount, saleId})
+                        : {}),
                     ...stockUpdates(await existingProductDeltas(stockDeltas)),
                 });
                 return {id, ...record};
@@ -304,9 +366,12 @@ export async function refundSale(
 
                 const latest = (await get(saleRef)).val() as RawSale | null;
                 if (latest?.refunds?.[id]) return {id, ...record};
-                // Refused, and nobody else refunded meanwhile: trying again
-                // would fail the same way.
-                if (latest && latest.lastRefundId === current.lastRefundId) throw error;
+                if (latest && latest.lastRefundId === current.lastRefundId) {
+                    // Refused, and nobody else refunded meanwhile: trying the
+                    // same write again would fail the same way.
+                    if (!withDate) throw error;
+                    withDate = false;
+                }
             }
         }
     } catch (error) {

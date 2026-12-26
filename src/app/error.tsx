@@ -27,12 +27,10 @@ export default function Error({
 
     return (
         <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                <AlertTriangle className="h-6 w-6 text-destructive" />
-            </div>
+            <AlertTriangle className="h-9 w-9 text-destructive" strokeWidth={1.5} aria-hidden="true"/>
 
             <div>
-                <p className="font-medium">Something went wrong</p>
+                <h1 className="text-lg font-semibold">Something went wrong</h1>
                 <p className="mt-1 max-w-xs text-sm text-muted-foreground">
                     The page hit an unexpected error. Your data is safe — try again.
                 </p>

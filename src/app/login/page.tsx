@@ -2,8 +2,7 @@
 
 import {useEffect, useState} from 'react';
 import {useRouter} from 'next/navigation';
-import {LoaderCircle, ScanBarcode} from 'lucide-react';
-import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
+import {LoaderCircle} from 'lucide-react';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {Button} from '@/components/ui/button';
@@ -54,18 +53,21 @@ export default function LoginPage() {
     };
 
     return (
-        <div className="flex min-h-dvh items-center justify-center bg-secondary/40 p-4">
-            <Card className="w-full max-w-sm">
-                <CardHeader className="items-center text-center">
-                    <div
-                        className="mb-2 flex h-10 w-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                        <ScanBarcode className="h-5 w-5"/>
-                    </div>
-                    <CardTitle className="text-base text-foreground">
-                        {mode === 'sign-in' ? 'Sign in to Store Console' : 'Create your account'}
-                    </CardTitle>
-                </CardHeader>
-                <CardContent>
+        <main className="flex min-h-dvh items-center justify-center p-4">
+            <div className="w-full max-w-sm">
+                {/* A shelf label, like the ones on the products in the store. */}
+                <div className="flex items-end justify-between gap-4 rounded-t-lg bg-tag px-5 pb-4 pt-5 text-tag-foreground">
+                    <p className="price text-[2.5rem] font-extrabold leading-[0.95]">Store<br/>Console</p>
+                    <svg viewBox="0 0 62 40" className="mb-1 h-12 shrink-0" fill="currentColor" aria-hidden="true">
+                        {[[0, 3], [5, 1.5], [9, 5], [16, 1.5], [20, 3], [26, 1.5], [29.5, 1.5], [33, 5], [41, 3], [46, 1.5], [50, 1.5], [54, 3], [59, 3]].map(([x, width]) => (
+                            <rect key={x} x={x} width={width} height="40"/>
+                        ))}
+                    </svg>
+                </div>
+                <div className="rounded-b-lg border border-t-0 bg-card p-5">
+                    <h1 className="mb-4 text-lg font-semibold">
+                        {mode === 'sign-in' ? 'Sign in' : 'Create your account'}
+                    </h1>
                     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
                         <div className="flex flex-col gap-1.5">
                             <Label htmlFor="email">Email</Label>
@@ -99,13 +101,13 @@ export default function LoginPage() {
                         <button
                             type="button"
                             onClick={() => setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in')}
-                            className="mt-4 w-full text-center text-sm text-muted-foreground hover:text-foreground"
+                            className="mt-2 min-h-11 w-full rounded-md text-center text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                             {mode === 'sign-in' ? "Don't have an account? Create one" : 'Already have an account? Sign in'}
                         </button>
                     )}
-                </CardContent>
-            </Card>
-        </div>
+                </div>
+            </div>
+        </main>
     );
 }

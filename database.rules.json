@@ -76,10 +76,11 @@
     "sale": {
       ".read": "auth != null && root.child('staff').child(auth.uid).exists() && root.child('staff').child(auth.uid).val() !== false",
       ".indexOn": [
-        "date"
+        "date",
+        "lastRefundAt"
       ],
       "$saleId": {
-        ".write": "(auth != null && root.child('staff').child(auth.uid).exists() && root.child('staff').child(auth.uid).val() !== false && !data.exists() && newData.hasChildren(['date', 'totalPrice', 'totalQuantity', 'products']) && !newData.child('refunds').exists() && !newData.child('refundedTotal').exists() && !newData.child('lastRefundId').exists()) || (auth != null && (root.child('staff').child(auth.uid).val() === true || root.child('staff').child(auth.uid).val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'owner') && !newData.exists())",
+        ".write": "(auth != null && root.child('staff').child(auth.uid).exists() && root.child('staff').child(auth.uid).val() !== false && !data.exists() && newData.hasChildren(['date', 'totalPrice', 'totalQuantity', 'products']) && !newData.child('refunds').exists() && !newData.child('refundedTotal').exists() && !newData.child('lastRefundId').exists() && !newData.child('lastRefundAt').exists()) || (auth != null && (root.child('staff').child(auth.uid).val() === true || root.child('staff').child(auth.uid).val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'owner') && !newData.exists())",
         "date": {
           ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,16}Z$/)"
         },
@@ -100,6 +101,22 @@
         },
         "employeeName": {
           ".validate": "newData.isString() && newData.val().length <= 200"
+        },
+        "discount": {
+          ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 1000000000"
+        },
+        "customerName": {
+          ".validate": "newData.isString() && newData.val().length <= 200"
+        },
+        "paymentMethod": {
+          ".validate": "newData.val() === 'card' || (newData.val() === 'later' && newData.parent().child('customerId').isString() && newData.parent().parent().parent().child('tabEntries').child($saleId).exists())"
+        },
+        "customerId": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200 && newData.parent().child('paymentMethod').val() === 'later'"
+        },
+        "lastRefundAt": {
+          ".write": "auth != null && root.child('staff').child(auth.uid).exists() && root.child('staff').child(auth.uid).val() !== false && newData.exists() && newData.parent().child('refunds').child(newData.parent().child('lastRefundId').val()).exists() && !data.parent().child('refunds').child(newData.parent().child('lastRefundId').val()).exists()",
+          ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,16}Z$/)"
         },
         "products": {
           "$index": {
@@ -150,7 +167,7 @@
         "refunds": {
           "$refundId": {
             ".write": "auth != null && root.child('staff').child(auth.uid).exists() && root.child('staff').child(auth.uid).val() !== false && data.parent().parent().exists() && !data.exists() && newData.exists()",
-            ".validate": "data.exists() || (newData.hasChildren(['date', 'amount', 'lines']) && newData.parent().parent().child('lastRefundId').val() === $refundId && ((data.parent().parent().child('lastRefundId').exists() && newData.child('prevRefundId').val() === data.parent().parent().child('lastRefundId').val()) || (!data.parent().parent().child('lastRefundId').exists() && !newData.child('prevRefundId').exists())) && newData.parent().parent().child('refundedTotal').isNumber() && newData.parent().parent().child('refundedTotal').val() <= newData.parent().parent().child('totalPrice').val() + 0.05 && ((data.parent().parent().child('refundedTotal').exists() && newData.parent().parent().child('refundedTotal').val() >= data.parent().parent().child('refundedTotal').val() + newData.child('amount').val() - 0.005 && newData.parent().parent().child('refundedTotal').val() <= data.parent().parent().child('refundedTotal').val() + newData.child('amount').val() + 0.005) || (!data.parent().parent().child('refundedTotal').exists() && !data.parent().parent().child('refunds').exists() && newData.parent().parent().child('refundedTotal').val() >= newData.child('amount').val() - 0.005 && newData.parent().parent().child('refundedTotal').val() <= newData.child('amount').val() + 0.005) || (!data.parent().parent().child('refundedTotal').exists() && data.parent().parent().child('refunds').exists() && newData.parent().parent().child('refundedTotal').val() >= newData.child('amount').val())))",
+            ".validate": "data.exists() || (newData.hasChildren(['date', 'amount', 'lines']) && newData.parent().parent().child('lastRefundId').val() === $refundId && ((data.parent().parent().child('lastRefundId').exists() && newData.child('prevRefundId').val() === data.parent().parent().child('lastRefundId').val()) || (!data.parent().parent().child('lastRefundId').exists() && !newData.child('prevRefundId').exists())) && newData.parent().parent().child('refundedTotal').isNumber() && newData.parent().parent().child('refundedTotal').val() <= newData.parent().parent().child('totalPrice').val() + 0.05 && ((data.parent().parent().child('refundedTotal').exists() && newData.parent().parent().child('refundedTotal').val() >= data.parent().parent().child('refundedTotal').val() + newData.child('amount').val() - 0.005 && newData.parent().parent().child('refundedTotal').val() <= data.parent().parent().child('refundedTotal').val() + newData.child('amount').val() + 0.005) || (!data.parent().parent().child('refundedTotal').exists() && !data.parent().parent().child('refunds').exists() && newData.parent().parent().child('refundedTotal').val() >= newData.child('amount').val() - 0.005 && newData.parent().parent().child('refundedTotal').val() <= newData.child('amount').val() + 0.005) || (!data.parent().parent().child('refundedTotal').exists() && data.parent().parent().child('refunds').exists() && newData.parent().parent().child('refundedTotal').val() >= newData.child('amount').val())) && (newData.parent().parent().child('paymentMethod').val() !== 'later' || !newData.parent().parent().parent().parent().child('customers').child(newData.parent().parent().child('customerId').val()).exists() || newData.parent().parent().parent().parent().child('tabEntries').child($refundId).exists()))",
             "date": {
               ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,16}Z$/)"
             },
@@ -200,6 +217,115 @@
               ".validate": false
             }
           }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "customers": {
+      ".read": "auth != null && root.child('staff').child(auth.uid).exists() && root.child('staff').child(auth.uid).val() !== false",
+      "$customerId": {
+        ".write": "(auth != null && root.child('staff').child(auth.uid).exists() && root.child('staff').child(auth.uid).val() !== false && newData.exists()) || (auth != null && (root.child('staff').child(auth.uid).val() === true || root.child('staff').child(auth.uid).val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'owner') && !newData.exists() && data.child('balance').val() < 0.005 && data.child('balance').val() > -0.005)",
+        ".validate": "newData.hasChildren(['name', 'balance']) && ((!data.exists() && newData.child('balance').val() === 0 && !newData.child('lastEntryId').exists()) || (data.exists() && newData.child('balance').val() === data.child('balance').val() && newData.child('lastEntryId').val() === data.child('lastEntryId').val()) || (data.exists() && newData.parent().parent().child('tabEntries').child(newData.child('lastEntryId').val()).exists() && !root.child('tabEntries').child(newData.child('lastEntryId').val()).exists() && newData.parent().parent().child('tabEntries').child(newData.child('lastEntryId').val()).child('customerId').val() === $customerId && newData.child('balance').val() >= data.child('balance').val() + newData.parent().parent().child('tabEntries').child(newData.child('lastEntryId').val()).child('amount').val() - 0.005 && newData.child('balance').val() <= data.child('balance').val() + newData.parent().parent().child('tabEntries').child(newData.child('lastEntryId').val()).child('amount').val() + 0.005))",
+        "name": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+        },
+        "phone": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "note": {
+          ".validate": "newData.isString() && newData.val().length <= 500"
+        },
+        "balance": {
+          ".validate": "newData.isNumber()"
+        },
+        "lastEntryId": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+        },
+        "createdAt": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "tabEntries": {
+      ".read": "auth != null && root.child('staff').child(auth.uid).exists() && root.child('staff').child(auth.uid).val() !== false",
+      ".indexOn": [
+        "customerId",
+        "date"
+      ],
+      "$entryId": {
+        ".write": "auth != null && root.child('staff').child(auth.uid).exists() && root.child('staff').child(auth.uid).val() !== false && !data.exists() && newData.exists()",
+        ".validate": "newData.hasChildren(['customerId', 'date', 'type', 'amount']) && newData.parent().parent().child('customers').child(newData.child('customerId').val()).child('lastEntryId').val() === $entryId && ((newData.child('type').val() === 'sale' && newData.child('amount').val() === newData.parent().parent().child('sale').child($entryId).child('totalPrice').val() && newData.parent().parent().child('sale').child($entryId).child('customerId').val() === newData.child('customerId').val() && newData.parent().parent().child('sale').child($entryId).child('paymentMethod').val() === 'later' && !root.child('sale').child($entryId).exists()) || (newData.child('type').val() === 'refund' && newData.child('saleId').isString() && newData.child('amount').val() === 0 - newData.parent().parent().child('sale').child(newData.child('saleId').val()).child('refunds').child($entryId).child('amount').val() && newData.parent().parent().child('sale').child(newData.child('saleId').val()).child('customerId').val() === newData.child('customerId').val() && !root.child('sale').child(newData.child('saleId').val()).child('refunds').child($entryId).exists()) || (newData.child('type').val() === 'payment' && newData.child('amount').val() < 0 && newData.child('method').exists()) || (newData.child('type').val() === 'correction' && auth != null && (root.child('staff').child(auth.uid).val() === true || root.child('staff').child(auth.uid).val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'owner')))",
+        "customerId": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+        },
+        "date": {
+          ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,16}Z$/)"
+        },
+        "type": {
+          ".validate": "newData.isString()"
+        },
+        "amount": {
+          ".validate": "newData.isNumber() && newData.val() >= -1000000000 && newData.val() <= 1000000000"
+        },
+        "saleId": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+        },
+        "method": {
+          ".validate": "newData.val() === 'cash' || newData.val() === 'card'"
+        },
+        "employeeId": {
+          ".validate": "newData.isString() && newData.val().length <= 200"
+        },
+        "employeeName": {
+          ".validate": "newData.isString() && newData.val().length <= 200"
+        },
+        "note": {
+          ".validate": "newData.isString() && newData.val().length <= 500"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "cashCounts": {
+      ".read": "auth != null && root.child('staff').child(auth.uid).exists() && root.child('staff').child(auth.uid).val() !== false",
+      ".indexOn": [
+        "day"
+      ],
+      "$countId": {
+        ".write": "(auth != null && root.child('staff').child(auth.uid).exists() && root.child('staff').child(auth.uid).val() !== false && !data.exists() && newData.exists()) || (auth != null && (root.child('staff').child(auth.uid).val() === true || root.child('staff').child(auth.uid).val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'owner') && !newData.exists())",
+        ".validate": "newData.hasChildren(['day', 'at', 'start', 'expected', 'counted'])",
+        "day": {
+          ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
+        },
+        "at": {
+          ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,16}Z$/)"
+        },
+        "start": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+        },
+        "expected": {
+          ".validate": "newData.isNumber() && newData.val() >= -1000000000 && newData.val() <= 1000000000"
+        },
+        "counted": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+        },
+        "left": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+        },
+        "note": {
+          ".validate": "newData.isString() && newData.val().length <= 500"
+        },
+        "employeeId": {
+          ".validate": "newData.isString() && newData.val().length <= 200"
+        },
+        "employeeName": {
+          ".validate": "newData.isString() && newData.val().length <= 200"
         },
         "$other": {
           ".validate": false

@@ -6,6 +6,8 @@ import type {Refund, Sale, SaleInput} from '@/types/sale';
 import {toast} from 'sonner';
 import type {StockDelta} from '@/lib/utils/stock';
 import {startOfDay} from '@/lib/utils/dates';
+import {getPaymentMethod} from '@/lib/utils/refund';
+import {CUSTOMERS_KEY} from './query-keys';
 
 const SALES_KEY = ['sales'] as const;
 
@@ -38,6 +40,24 @@ export function useSalesOnDay(day: Date) {
     return useSalesBetween(start, new Date(startOfDay(day, 1).getTime() - 1));
 }
 
+/** Everything given back on one local calendar day, whenever it was sold. */
+export function useRefundsOnDay(day: Date) {
+    const start = startOfDay(day);
+    const startIso = start.toISOString();
+    const endIso = new Date(startOfDay(day, 1).getTime() - 1).toISOString();
+    return useQuery({
+        queryKey: ['sales', 'refunded', startIso],
+        queryFn: () => api.getSalesRefundedSince(startIso),
+        staleTime: 15_000,
+        select: (sales: Sale[]) =>
+            sales.flatMap((sale) =>
+                (sale.refunds ?? [])
+                    .filter((refund) => refund.date >= startIso && refund.date <= endIso)
+                    .map((refund) => ({refund, method: getPaymentMethod(sale)}))
+            ),
+    });
+}
+
 export function useSale(id: string | undefined) {
     return useQuery({
         queryKey: ['sales', id],
@@ -54,6 +74,7 @@ export function useCreateSale() {
         onSuccess: () => {
             queryClient.invalidateQueries({queryKey: SALES_KEY});
             queryClient.invalidateQueries({queryKey: ['products']});
+            queryClient.invalidateQueries({queryKey: CUSTOMERS_KEY});
         },
         // No onError toast here — PosScreen owns user-facing messaging for a
         // failed save, since it falls back to the offline queue instead of
@@ -64,8 +85,8 @@ export function useCreateSale() {
 export function useDeleteSale() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: (id: string) => api.deleteSale(id),
-        onMutate: async (id) => {
+        mutationFn: (sale: Pick<Sale, 'id' | 'paymentMethod'>) => api.deleteSale(sale),
+        onMutate: async ({id}) => {
             await queryClient.cancelQueries({queryKey: SALES_KEY});
             // Every cached list (today, last 7 days, all time, ...) starts with
             // this key. Single sales do too, but those aren't arrays.
@@ -75,7 +96,7 @@ export function useDeleteSale() {
             );
             return {previous};
         },
-        onError: (err, _id, context) => {
+        onError: (err, _sale, context) => {
             context?.previous.forEach(([key, data]) => queryClient.setQueryData(key, data));
             toast.error(
                 (err as { code?: string })?.code === 'PERMISSION_DENIED'
@@ -84,7 +105,10 @@ export function useDeleteSale() {
             );
         },
         onSuccess: () => toast.success('Sale deleted'),
-        onSettled: () => queryClient.invalidateQueries({queryKey: SALES_KEY}),
+        onSettled: () => {
+            queryClient.invalidateQueries({queryKey: SALES_KEY});
+            queryClient.invalidateQueries({queryKey: CUSTOMERS_KEY});
+        },
     });
 }
 
@@ -103,6 +127,7 @@ export function useRefundSale() {
         onSuccess: () => {
             queryClient.invalidateQueries({queryKey: SALES_KEY});
             queryClient.invalidateQueries({queryKey: ['products']});
+            queryClient.invalidateQueries({queryKey: CUSTOMERS_KEY});
             toast.success('Refund recorded');
         },
         onError: (error) => {

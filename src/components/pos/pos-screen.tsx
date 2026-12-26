@@ -2,14 +2,14 @@
 
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import dynamic from 'next/dynamic';
-import {PauseCircle, PlayCircle, ScanLine} from 'lucide-react';
-import {Card} from '@/components/ui/card';
+import {ScanLine, Search} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Skeleton} from '@/components/ui/skeleton';
-import {Badge} from '@/components/ui/badge';
+import {PriceTag} from '@/components/ui/price-tag';
 import {Cart} from './cart';
-import {CheckoutDialog} from './checkout-dialog';
+import {ProductTiles} from './product-tiles';
+import {CheckoutDialog, type PaymentInfo} from './checkout-dialog';
 import {BarcodeNotFound} from './barcode-not-found';
 import {QuickAddProductDialog} from './quick-add-product-dialog';
 import {AddSpecialItemDialog} from './add-special-item-dialog';
@@ -33,10 +33,12 @@ import {
 } from '@/lib/utils/barcode';
 import {computeStockDeltas} from '@/lib/utils/stock';
 import {searchProducts} from '@/lib/utils/search';
+import {rememberSold} from '@/lib/utils/often-sold';
 import {playScanError, playScanSuccess} from '@/lib/utils/feedback';
 import {formatDateTime} from '@/lib/utils/dates';
 import type {Product} from '@/types/product';
 import type {HeldSale} from '@/types/held-sale';
+import type {SaleInput} from '@/types/sale';
 import {toast} from 'sonner';
 
 // Camera scanner is code-split and only fetched once the user actually taps
@@ -313,14 +315,18 @@ export function PosScreen() {
 
     const [isCheckingOut, setIsCheckingOut] = useState(false);
 
-    const handleConfirmSale = async (payment: {
-        amountReceived?: number;
-        changeDue?: number;
-    }) => {
-        const sale = {
+    const handleConfirmSale = async (payment: PaymentInfo) => {
+        const sale: SaleInput = {
             date: new Date().toISOString(),
-            totalPrice: total(),
+            totalPrice: Math.round((total() - payment.discount) * 100) / 100,
             totalQuantity: totalQuantity(),
+            // A plain cash sale is saved exactly as it always was. The fields
+            // below only appear when they are used.
+            ...(payment.discount > 0 ? {discount: payment.discount} : {}),
+            ...(payment.method !== 'cash' ? {paymentMethod: payment.method} : {}),
+            ...(payment.customer
+                ? {customerId: payment.customer.id, customerName: payment.customer.name}
+                : {}),
             ...(currentEmployee?.id
                 ? {employeeId: currentEmployee.id}
                 : {}),
@@ -407,6 +413,9 @@ export function PosScreen() {
 
                 if (outcome.kind === 'saved') {
                     toast.success('Sale completed', {
+                        ...(payment.customer
+                            ? {description: `${fmt(sale.totalPrice)} added to ${payment.customer.name}’s balance`}
+                            : {}),
                         action: {
                             label: 'Print receipt',
                             onClick: () => window.open(`/print/receipt/${outcome.created.id}`, '_blank'),
@@ -463,6 +472,7 @@ export function PosScreen() {
         }
 
         if (shouldResetCart) {
+            rememberSold(items.map((item) => item.productId));
             clear();
             setLastScannedId(null);
             setCheckoutOpen(false);
@@ -507,153 +517,119 @@ export function PosScreen() {
     };
 
     return (
-        <div className="grid gap-4 p-4 pb-28 lg:grid-cols-[1fr_380px] lg:p-6 lg:pb-6">
-            <div className="flex flex-col gap-4">
-                <Card className="p-3 sm:p-4">
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                        <div className="relative flex-1">
-                            <Input
-                                ref={searchRef}
-                                value={inputValue}
-                                onChange={(e) => {
-                                    setInputValue(e.target.value);
-                                    setSuggestionsOpen(true);
-                                    setActiveIndex(-1);
-                                }}
-                                onBlur={() => {
-                                    setSuggestionsOpen(false);
-                                    setActiveIndex(-1);
-                                }}
-                                onKeyDown={(e) => {
-                                    const count = suggestions.length;
-                                    if (e.key === 'ArrowDown' && count > 0) {
-                                        e.preventDefault();
-                                        setSuggestionsOpen(true);
-                                        setActiveIndex((i) => (i + 1) % count);
-                                    } else if (e.key === 'ArrowUp' && count > 0) {
-                                        e.preventDefault();
-                                        setSuggestionsOpen(true);
-                                        setActiveIndex((i) => (i <= 0 ? count - 1 : i - 1));
-                                    } else if (e.key === 'Escape' && showSuggestions) {
-                                        e.preventDefault();
-                                        setSuggestionsOpen(false);
-                                        setActiveIndex(-1);
-                                    } else if (e.key === 'Enter') {
-                                        const picked = showSuggestions ? suggestions[activeSuggestion] : undefined;
-                                        setActiveIndex(-1);
-                                        if (picked) {
-                                            handleProductSelected(picked);
-                                        } else {
-                                            handleManualSubmit();
-                                        }
-                                    }
-                                }}
-                                placeholder="Scan or search product / barcode…"
-                                className="h-12 text-base"
-                                aria-label="Scan or search product"
-                                role="combobox"
-                                aria-autocomplete="list"
-                                aria-expanded={showSuggestions}
-                                aria-controls="pos-search-suggestions"
-                                aria-activedescendant={
-                                    showSuggestions && activeSuggestion >= 0
-                                        ? `pos-suggestion-${suggestions[activeSuggestion]?.id}`
-                                        : undefined
+        // Phone: search, sale, products, with the total fixed above the menu.
+        // From tablet width: products on the left, the sale on the right, each
+        // scrolling on its own so the total never leaves the screen.
+        <div className="flex flex-col gap-4 p-4 pb-20 md:grid md:h-full md:grid-cols-[minmax(0,1fr)_20rem] md:grid-rows-[auto_minmax(0,1fr)] md:gap-x-5 md:p-5 lg:grid-cols-[minmax(0,1fr)_23.5rem] xl:grid-cols-[minmax(0,1fr)_26rem]">
+            <div className="flex flex-col gap-3">
+                <div className="flex gap-2">
+                    <div className="relative min-w-0 flex-1">
+                        <Search
+                            className="pointer-events-none absolute left-3.5 top-1/2 z-10 h-5 w-5 -translate-y-1/2 text-muted-foreground"
+                            aria-hidden="true"
+                        />
+                    <Input
+                        ref={searchRef}
+                        value={inputValue}
+                        onChange={(e) => {
+                            setInputValue(e.target.value);
+                            setSuggestionsOpen(true);
+                            setActiveIndex(-1);
+                        }}
+                        onBlur={() => {
+                            setSuggestionsOpen(false);
+                            setActiveIndex(-1);
+                        }}
+                        onKeyDown={(e) => {
+                            const count = suggestions.length;
+                            if (e.key === 'ArrowDown' && count > 0) {
+                                e.preventDefault();
+                                setSuggestionsOpen(true);
+                                setActiveIndex((i) => (i + 1) % count);
+                            } else if (e.key === 'ArrowUp' && count > 0) {
+                                e.preventDefault();
+                                setSuggestionsOpen(true);
+                                setActiveIndex((i) => (i <= 0 ? count - 1 : i - 1));
+                            } else if (e.key === 'Escape' && showSuggestions) {
+                                e.preventDefault();
+                                setSuggestionsOpen(false);
+                                setActiveIndex(-1);
+                            } else if (e.key === 'Enter') {
+                                const picked = showSuggestions ? suggestions[activeSuggestion] : undefined;
+                                setActiveIndex(-1);
+                                if (picked) {
+                                    handleProductSelected(picked);
+                                } else {
+                                    handleManualSubmit();
                                 }
-                                autoComplete="off"
-                                spellCheck={false}
-                                enterKeyHint="search"
-                            />
+                            }
+                        }}
+                        placeholder="Scan or search products…"
+                        className="h-12 pl-11 text-base md:text-base"
+                        aria-label="Scan or search product"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-expanded={showSuggestions}
+                        aria-controls="pos-search-suggestions"
+                        aria-activedescendant={
+                            showSuggestions && activeSuggestion >= 0
+                                ? `pos-suggestion-${suggestions[activeSuggestion]?.id}`
+                                : undefined
+                        }
+                        autoComplete="off"
+                        spellCheck={false}
+                        enterKeyHint="search"
+                    />
 
-                            {showSuggestions && (
-                                <div
-                                    id="pos-search-suggestions"
-                                    role="listbox"
-                                    aria-label="Matching products"
-                                    className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-md border bg-popover shadow-md"
+                    {showSuggestions && (
+                        <div
+                            id="pos-search-suggestions"
+                            role="listbox"
+                            aria-label="Matching products"
+                            className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-lg border bg-popover shadow-lg"
+                        >
+                            {suggestions.map((p, index) => (
+                                <button
+                                    key={p.id}
+                                    id={`pos-suggestion-${p.id}`}
+                                    type="button"
+                                    role="option"
+                                    tabIndex={-1}
+                                    aria-selected={index === activeSuggestion}
+                                    // Keep focus in the search box so the
+                                    // click isn't lost to its blur handler.
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onMouseEnter={() => setActiveIndex(index)}
+                                    onClick={() =>
+                                        handleProductSelected(p)
+                                    }
+                                    className={`flex min-h-14 w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm hover:bg-secondary ${index === activeSuggestion ? 'bg-secondary' : ''}`}
                                 >
-                                    {suggestions.map((p, index) => (
-                                        <button
-                                            key={p.id}
-                                            id={`pos-suggestion-${p.id}`}
-                                            type="button"
-                                            role="option"
-                                            tabIndex={-1}
-                                            aria-selected={index === activeSuggestion}
-                                            // Keep focus in the search box so the
-                                            // click isn't lost to its blur handler.
-                                            onMouseDown={(e) => e.preventDefault()}
-                                            onMouseEnter={() => setActiveIndex(index)}
-                                            onClick={() =>
-                                                handleProductSelected(p)
-                                            }
-                                            className={`flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-secondary ${index === activeSuggestion ? 'bg-secondary' : ''}`}
-                                        >
-                                            <span className="min-w-0 truncate">
-                                                {p.name}{' '}
-                                                <span className="tabular text-muted-foreground">
-                                                    · {p.barCode}
-                                                </span>
-                                            </span>
+                                    <span className="min-w-0">
+                                        <span className="block truncate font-medium">{p.name}</span>
+                                        <span className="tabular block text-xs text-muted-foreground">{p.barCode}</span>
+                                    </span>
 
-                                            <span className="tabular text-muted-foreground">
-                                                {fmt(p.price)}
-                                            </span>
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
+                                    <span className="price shrink-0 whitespace-nowrap text-lg font-bold">
+                                        {fmt(p.price)}
+                                    </span>
+                                </button>
+                            ))}
                         </div>
-
-                        <Button
-                            size="lg"
-                            className="h-12 shrink-0"
-                            onClick={openScanner}
-                        >
-                            <ScanLine className="h-5 w-5"/>
-                            Scan barcode
-                        </Button>
+                    )}
                     </div>
 
-                    <div className="mt-2 flex gap-2">
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            className="flex-1"
-                            disabled={items.length === 0}
-                            onClick={() => {
-                                setHoldSuggestedLabel(
-                                    `Sale ${formatDateTime(
-                                        new Date().toISOString()
-                                    )}`
-                                );
-                                setHoldDialogOpen(true);
-                            }}
-                        >
-                            <PauseCircle className="h-4 w-4"/>
-                            Hold sale
-                        </Button>
-
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            className="flex-1"
-                            onClick={() => setHeldListOpen(true)}
-                        >
-                            <PlayCircle className="h-4 w-4"/>
-                            Held sales
-
-                            {heldSales.length > 0 && (
-                                <Badge
-                                    variant="secondary"
-                                    className="ml-1"
-                                >
-                                    {heldSales.length}
-                                </Badge>
-                            )}
-                        </Button>
-                    </div>
-                </Card>
+                    <Button
+                        size="lg"
+                        className="shrink-0 px-3.5 sm:px-5 md:px-3.5 lg:px-5"
+                        aria-label="Scan barcode with the camera"
+                        title="Scan with the camera (F4)"
+                        onClick={openScanner}
+                    >
+                        <ScanLine className="h-5 w-5"/>
+                        <span className="hidden sm:inline md:hidden lg:inline">Scan</span>
+                    </Button>
+                </div>
 
                 {notFoundCode && (
                     <BarcodeNotFound
@@ -670,48 +646,80 @@ export function PosScreen() {
                         onClose={() => setNotFoundCode(null)}
                     />
                 )}
-
-                <Card className="flex-1">
-                    <div className="flex items-center justify-between border-b px-4 py-3">
-                        <h2 className="font-medium">Cart</h2>
-
-                        <span
-                            className="tabular text-sm text-muted-foreground"
-                            aria-live="polite"
-                        >
-                            {totalQuantity()} items
-                        </span>
-                    </div>
-
-                    <div className="px-4">
-                        <Cart products={products}/>
-                    </div>
-                </Card>
             </div>
 
-            <div
-                className="safe-bottom fixed inset-x-0 bottom-16 z-30 border-t bg-card p-4 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] lg:static lg:bottom-auto lg:h-fit lg:rounded-lg lg:border lg:shadow-sm">
-                <div
-                    className="mb-3 flex items-center justify-between"
-                    aria-live="polite"
-                    aria-atomic="true"
-                >
-                    <span className="text-muted-foreground">Total</span>
+            <section
+                aria-labelledby="current-sale"
+                className="flex flex-col overflow-hidden rounded-lg border bg-card md:col-start-2 md:row-span-2 md:row-start-1 md:min-h-0"
+            >
+                <div className="flex shrink-0 items-center justify-between gap-2 border-b py-1.5 pl-4 pr-2">
+                    <h2 id="current-sale" className="text-base font-semibold">Current sale</h2>
 
-                    <span className="tabular text-2xl font-semibold">
-                        {fmt(total())}
-                    </span>
+                    <div className="flex">
+                        <Button
+                            variant="ghost"
+                            className="px-3 text-primary"
+                            disabled={items.length === 0}
+                            onClick={() => {
+                                setHoldSuggestedLabel(
+                                    `Sale ${formatDateTime(
+                                        new Date().toISOString()
+                                    )}`
+                                );
+                                setHoldDialogOpen(true);
+                            }}
+                        >
+                            Hold
+                        </Button>
+
+                        <Button
+                            variant="ghost"
+                            className="px-3 text-primary"
+                            onClick={() => setHeldListOpen(true)}
+                        >
+                            Held sales
+                            {heldSales.length > 0 && (
+                                <span className="tabular rounded-sm bg-accent px-1.5 text-accent-foreground">
+                                    {heldSales.length}
+                                </span>
+                            )}
+                        </Button>
+                    </div>
                 </div>
 
-                <Button
-                    size="lg"
-                    className="h-12 w-full"
-                    disabled={items.length === 0}
-                    onClick={() => setCheckoutOpen(true)}
-                >
-                    Complete sale
-                </Button>
-            </div>
+                <div className="md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain">
+                    <Cart products={products}/>
+                </div>
+
+                <div className="fixed inset-x-0 bottom-[calc(var(--mobile-nav-height)+env(safe-area-inset-bottom))] z-30 border-t bg-card p-3 md:static md:shrink-0 md:p-4">
+                    <div className="flex gap-2 md:flex-col md:gap-3">
+                        <div aria-live="polite" aria-atomic="true" className="min-w-0 flex-1">
+                            <PriceTag
+                                amount={total()}
+                                label="Total"
+                                note={`${totalQuantity()} ${totalQuantity() === 1 ? 'item' : 'items'}`}
+                                size="bar"
+                                className="h-full"
+                            />
+                        </div>
+
+                        <Button
+                            size="lg"
+                            className="h-14 px-4 md:w-full"
+                            disabled={items.length === 0}
+                            title="Take payment (Ctrl+Enter)"
+                            onClick={() => setCheckoutOpen(true)}
+                        >
+                            <span className="min-[360px]:hidden">Pay</span>
+                            <span className="hidden min-[360px]:inline">Take payment</span>
+                        </Button>
+                    </div>
+                </div>
+            </section>
+
+            <section aria-label="Quick add" className="-m-1 p-1 md:min-h-0 md:overflow-y-auto md:overscroll-contain">
+                <ProductTiles products={products} onSelect={handleProductSelected}/>
+            </section>
 
             {scannerMounted && (
                 <BarcodeScanner

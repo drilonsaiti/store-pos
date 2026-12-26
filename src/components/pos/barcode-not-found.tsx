@@ -1,7 +1,6 @@
 'use client';
 
 import {PackageSearch, X} from 'lucide-react';
-import {Card, CardContent} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 
 interface Props {
@@ -14,35 +13,27 @@ interface Props {
 
 export function BarcodeNotFound({barcode, onCreateProduct, onSearchManually, onScanAgain, onClose}: Props) {
     return (
-        <Card className="relative border-warning/40 bg-warning/5">
+        <div role="alert" className="relative rounded-lg border border-warning/40 bg-card p-4 pr-12">
             <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="absolute right-2 top-2 h-7 w-7"
+                className="absolute right-1 top-1"
                 onClick={onClose}
                 aria-label="Dismiss"
             >
                 <X className="h-4 w-4"/>
             </Button>
-            <CardContent className="flex flex-col items-center gap-3 py-6 text-center">
-                <PackageSearch className="h-8 w-8 text-warning"/>
-                <div>
-                    <p className="font-medium">Barcode not found</p>
-                    <p className="tabular text-sm text-muted-foreground">{barcode}</p>
-                </div>
-                <div className="flex flex-wrap justify-center gap-2 pt-1">
-                    <Button size="sm" onClick={onCreateProduct}>
-                        Add product
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={onSearchManually}>
-                        Search manually
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={onScanAgain}>
-                        Scan again
-                    </Button>
-                </div>
-            </CardContent>
-        </Card>
+            <p className="flex items-center gap-2 font-semibold">
+                <PackageSearch className="h-5 w-5 shrink-0 text-warning" aria-hidden="true"/>
+                No product with this barcode
+            </p>
+            <p className="tabular mt-1 break-all text-sm text-muted-foreground">{barcode}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+                <Button onClick={onCreateProduct}>Add product</Button>
+                <Button variant="outline" onClick={onSearchManually}>Search by name</Button>
+                <Button variant="outline" onClick={onScanAgain}>Scan again</Button>
+            </div>
+        </div>
     );
 }

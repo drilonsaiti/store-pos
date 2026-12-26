@@ -4,6 +4,7 @@ import {useEffect, useRef, useState} from 'react';
 import {useParams} from 'next/navigation';
 import {useSale} from '@/hooks/use-sales';
 import {formatDateTime} from '@/lib/utils/dates';
+import {getSaleSubtotal} from '@/lib/utils/refund';
 import {formatCurrency} from '@/lib/utils/currency';
 import {useCurrency} from '@/hooks/use-currency';
 import {RequireAuth} from '@/components/auth/require-auth';
@@ -51,6 +52,18 @@ export default function ReceiptPrintPage() {
                             </div>
                         ))}
                         <div className="my-2 border-t border-dashed border-black"/>
+                        {sale.discount ? (
+                            <>
+                                <div className="flex justify-between">
+                                    <span>Subtotal</span>
+                                    <span className="tabular">{formatCurrency(getSaleSubtotal(sale), currency)}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span>Discount</span>
+                                    <span className="tabular">-{formatCurrency(sale.discount, currency)}</span>
+                                </div>
+                            </>
+                        ) : null}
                         <div className="flex justify-between text-sm font-bold">
                             <span>TOTAL</span>
                             <span className="tabular">{formatCurrency(sale.totalPrice, currency)}</span>
@@ -67,6 +80,8 @@ export default function ReceiptPrintPage() {
                                 </div>
                             </>
                         )}
+                        {sale.paymentMethod === 'card' && <p>Paid by card</p>}
+                        {sale.paymentMethod === 'later' && <p>To pay later: {sale.customerName}</p>}
                         <p className="mt-4 text-center">Thank you!</p>
                     </div>
                 )}

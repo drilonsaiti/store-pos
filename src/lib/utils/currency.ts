@@ -20,6 +20,13 @@ function getFormatter(currency: CurrencyCode): Intl.NumberFormat {
     return formatter;
 }
 
+let denFormatter: Intl.NumberFormat | undefined;
+
+function getDenFormatter(): Intl.NumberFormat {
+    denFormatter ??= new Intl.NumberFormat('en-IE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    return denFormatter;
+}
+
 export function formatCurrency(
     value: number,
     currency: CurrencyCode = 'EUR',
@@ -27,13 +34,30 @@ export function formatCurrency(
     const amount = Number.isFinite(value) ? value : 0;
 
     if (currency === 'DEN') {
-        return `${new Intl.NumberFormat('en-IE', {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-        }).format(amount)} DEN`;
+        // Non-breaking space, so the currency never ends up on its own line.
+        return `${getDenFormatter().format(amount)}\u00a0DEN`;
     }
 
     return getFormatter(currency).format(amount);
+}
+
+export interface PriceParts {
+    /** Currency symbol, when it goes in front of the amount. */
+    before: string;
+    /** Whole units with thousands separators, e.g. "1,374". */
+    whole: string;
+    /** Two decimals, without the point. */
+    decimals: string;
+    /** Currency code, when it goes after the amount. */
+    after: string;
+}
+
+/** An amount in the pieces a price label is set from: big whole number, small
+ * decimals, currency next to it. */
+export function getPriceParts(value: number, currency: CurrencyCode = 'EUR'): PriceParts {
+    const [, before = '', whole = '0', decimals = '00', after = ''] =
+        /^(\D*)([\d,]+)\.(\d{2})(\D*)$/.exec(formatCurrency(value, currency)) ?? [];
+    return {before: before.trim(), whole, decimals, after: after.trim()};
 }
 
 export function toCents(value: number): number {

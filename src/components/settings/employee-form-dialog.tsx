@@ -13,6 +13,7 @@ import {
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
+import {CheckboxField} from '@/components/ui/checkbox-field';
 import {useCreateEmployee, useUpdateEmployee} from '@/hooks/use-employees';
 import {employeeHasPin} from '@/lib/utils/pin';
 import type {Employee} from '@/types/employee';
@@ -137,26 +138,12 @@ export function EmployeeFormDialog({
                         )}
                     </div>
 
-                    <label className="flex items-center gap-2 text-sm">
-                        <input
-                            type="checkbox"
-                            className="h-4 w-4"
-                            {...register('active')}
-                        />
-                        Active (shows up in the cashier picker)
-                    </label>
+                    <CheckboxField {...register('active')}>Active, can be picked as cashier</CheckboxField>
 
-                    <label className="flex items-center gap-2 text-sm">
-                        <input
-                            type="checkbox"
-                            className="h-4 w-4"
-                            {...register('requirePin')}
-                        />
-                        Require a PIN to select this employee
-                    </label>
+                    <CheckboxField {...register('requirePin')}>Require a PIN to select this employee</CheckboxField>
 
                     {requirePin && (
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className="grid grid-cols-2 items-end gap-4">
                             <div className="flex flex-col gap-1.5">
                                 <Label htmlFor="employee-pin">
                                     {employee && employeeHasPin(employee) ? 'New PIN' : 'PIN'} (4 digits)
